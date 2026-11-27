@@ -21,7 +21,32 @@ BPLUSTREE_TYPE::BPlusTree(std::string name, BufferPoolManager *buffer_pool_manag
  * Helper function to decide whether current b+tree is empty
  */
 INDEX_TEMPLATE_ARGUMENTS
-auto BPLUSTREE_TYPE::IsEmpty() const -> bool { return true; }
+auto BPLUSTREE_TYPE::IsEmpty() const -> bool { return root_page_id_ == INVALID_PAGE_ID; }
+
+INDEX_TEMPLATE_ARGUMENTS
+auto BPLUSTREE_TYPE::FindLeafPage(const KeyType &key, bool leftmost) -> Page * {
+  if (root_page_id_ == INVALID_PAGE_ID) {
+    return nullptr;
+  }
+  Page *page = buffer_pool_manager_->FetchPage(root_page_id_);
+  if (page == nullptr) {
+    return nullptr;
+  }
+  auto *node = reinterpret_cast<BPlusTreePage *>(page->GetData());
+  while (!node->IsLeafPage()) {
+    auto *inner = reinterpret_cast<InternalPage *>(node);
+    page_id_t child_page_id = leftmost ? inner->ValueAt(0) : inner->Lookup(key, comparator_);
+    Page *child_page = buffer_pool_manager_->FetchPage(child_page_id);
+    buffer_pool_manager_->UnpinPage(node->GetPageId(), false);
+    if (child_page == nullptr) {
+      return nullptr;
+    }
+    page = child_page;
+    node = reinterpret_cast<BPlusTreePage *>(page->GetData());
+  }
+  return page;
+}
+
 /*****************************************************************************
  * SEARCH
  *****************************************************************************/
@@ -32,7 +57,22 @@ auto BPLUSTREE_TYPE::IsEmpty() const -> bool { return true; }
  */
 INDEX_TEMPLATE_ARGUMENTS
 auto BPLUSTREE_TYPE::GetValue(const KeyType &key, std::vector<ValueType> *result, Transaction *transaction) -> bool {
-  return false;
+  if (IsEmpty()) {
+    return false;
+  }
+  Page *page = FindLeafPage(key);
+  if (page == nullptr) {
+    return false;
+  }
+  auto *leaf = reinterpret_cast<LeafPage *>(page->GetData());
+  ValueType value;
+  bool found = leaf->Lookup(key, &value, comparator_);
+  buffer_pool_manager_->UnpinPage(leaf->GetPageId(), false);
+  if (!found) {
+    return false;
+  }
+  result->push_back(value);
+  return true;
 }
 
 /*****************************************************************************
@@ -47,7 +87,140 @@ auto BPLUSTREE_TYPE::GetValue(const KeyType &key, std::vector<ValueType> *result
  */
 INDEX_TEMPLATE_ARGUMENTS
 auto BPLUSTREE_TYPE::Insert(const KeyType &key, const ValueType &value, Transaction *transaction) -> bool {
-  return false;
+  if (IsEmpty()) {
+    page_id_t page_id;
+    Page *page = buffer_pool_manager_->NewPage(&page_id);
+    if (page == nullptr) {
+      return false;
+    }
+    auto *leaf = reinterpret_cast<LeafPage *>(page->GetData());
+    leaf->Init(page_id, INVALID_PAGE_ID, leaf_max_size_);
+    leaf->Insert(key, value, comparator_);
+    root_page_id_ = page_id;
+    UpdateRootPageId(1);
+    buffer_pool_manager_->UnpinPage(page_id, true);
+    return true;
+  }
+
+  Page *page = FindLeafPage(key);
+  if (page == nullptr) {
+    return false;
+  }
+  auto *leaf = reinterpret_cast<LeafPage *>(page->GetData());
+
+  ValueType existing_value;
+  if (leaf->Lookup(key, &existing_value, comparator_)) {
+    buffer_pool_manager_->UnpinPage(leaf->GetPageId(), false);
+    return false;
+  }
+
+  if (leaf->GetSize() >= leaf->GetMaxSize()) {
+    page_id_t new_leaf_page_id;
+    Page *new_page = buffer_pool_manager_->NewPage(&new_leaf_page_id);
+    if (new_page == nullptr) {
+      buffer_pool_manager_->UnpinPage(leaf->GetPageId(), false);
+      return false;
+    }
+    auto *new_leaf = reinterpret_cast<LeafPage *>(new_page->GetData());
+    new_leaf->Init(new_leaf_page_id, leaf->GetParentPageId(), leaf_max_size_);
+    leaf->MoveHalfTo(new_leaf, buffer_pool_manager_);
+    const KeyType middle_key = new_leaf->KeyAt(0);
+    if (comparator_(key, middle_key) < 0) {
+      leaf->Insert(key, value, comparator_);
+    } else {
+      new_leaf->Insert(key, value, comparator_);
+    }
+    page_id_t parent_page_id = leaf->GetParentPageId();
+    page_id_t leaf_page_id = leaf->GetPageId();
+    buffer_pool_manager_->UnpinPage(new_leaf_page_id, true);
+    buffer_pool_manager_->UnpinPage(leaf_page_id, true);
+    InsertIntoParent(parent_page_id, leaf_page_id, middle_key, new_leaf_page_id);
+    return true;
+  }
+
+  leaf->Insert(key, value, comparator_);
+  buffer_pool_manager_->UnpinPage(leaf->GetPageId(), true);
+  return true;
+}
+
+INDEX_TEMPLATE_ARGUMENTS
+void BPLUSTREE_TYPE::InsertIntoParent(page_id_t parent_page_id, page_id_t old_page_id, const KeyType &key,
+                                      page_id_t new_page_id) {
+  if (parent_page_id == INVALID_PAGE_ID) {
+    page_id_t new_root_page_id;
+    Page *page = buffer_pool_manager_->NewPage(&new_root_page_id);
+    if (page == nullptr) {
+      return;
+    }
+    auto *root = reinterpret_cast<InternalPage *>(page->GetData());
+    root->Init(new_root_page_id, INVALID_PAGE_ID, internal_max_size_);
+    root->PopulateNewRoot(old_page_id, key, new_page_id);
+    root_page_id_ = new_root_page_id;
+    UpdateRootPageId(0);
+
+    Page *old_page = buffer_pool_manager_->FetchPage(old_page_id);
+    if (old_page != nullptr) {
+      reinterpret_cast<BPlusTreePage *>(old_page->GetData())->SetParentPageId(new_root_page_id);
+      buffer_pool_manager_->UnpinPage(old_page_id, true);
+    }
+    Page *new_page = buffer_pool_manager_->FetchPage(new_page_id);
+    if (new_page != nullptr) {
+      reinterpret_cast<BPlusTreePage *>(new_page->GetData())->SetParentPageId(new_root_page_id);
+      buffer_pool_manager_->UnpinPage(new_page_id, true);
+    }
+    buffer_pool_manager_->UnpinPage(new_root_page_id, true);
+    return;
+  }
+
+  Page *page = buffer_pool_manager_->FetchPage(parent_page_id);
+  if (page == nullptr) {
+    return;
+  }
+  auto *parent = reinterpret_cast<InternalPage *>(page->GetData());
+  page_id_t grandparent_page_id = parent->GetParentPageId();
+
+  if (parent->GetSize() >= parent->GetMaxSize()) {
+    const int split_index = parent->GetMinSize();
+    const KeyType up_key = parent->KeyAt(split_index);
+
+    page_id_t new_internal_page_id;
+    Page *new_page = buffer_pool_manager_->NewPage(&new_internal_page_id);
+    if (new_page == nullptr) {
+      buffer_pool_manager_->UnpinPage(parent_page_id, false);
+      return;
+    }
+    auto *new_internal = reinterpret_cast<InternalPage *>(new_page->GetData());
+    new_internal->Init(new_internal_page_id, grandparent_page_id, internal_max_size_);
+    parent->MoveHalfTo(new_internal, buffer_pool_manager_);
+
+    page_id_t target_page_id = parent_page_id;
+    if (new_internal->ValueIndex(old_page_id) >= 0) {
+      new_internal->InsertNodeAfter(old_page_id, key, new_page_id);
+      target_page_id = new_internal_page_id;
+    } else {
+      parent->InsertNodeAfter(old_page_id, key, new_page_id);
+    }
+
+    Page *new_child_page = buffer_pool_manager_->FetchPage(new_page_id);
+    if (new_child_page != nullptr) {
+      reinterpret_cast<BPlusTreePage *>(new_child_page->GetData())->SetParentPageId(target_page_id);
+      buffer_pool_manager_->UnpinPage(new_page_id, true);
+    }
+
+    buffer_pool_manager_->UnpinPage(new_internal_page_id, true);
+
+    buffer_pool_manager_->UnpinPage(parent_page_id, true);
+    InsertIntoParent(grandparent_page_id, parent_page_id, up_key, new_internal_page_id);
+    return;
+  }
+
+  parent->InsertNodeAfter(old_page_id, key, new_page_id);
+  Page *new_child_page = buffer_pool_manager_->FetchPage(new_page_id);
+  if (new_child_page != nullptr) {
+    reinterpret_cast<BPlusTreePage *>(new_child_page->GetData())->SetParentPageId(parent_page_id);
+    buffer_pool_manager_->UnpinPage(new_page_id, true);
+  }
+  buffer_pool_manager_->UnpinPage(parent_page_id, true);
 }
 
 /*****************************************************************************
@@ -94,7 +267,7 @@ auto BPLUSTREE_TYPE::End() -> INDEXITERATOR_TYPE { return INDEXITERATOR_TYPE(); 
  * @return Page id of the root of this tree
  */
 INDEX_TEMPLATE_ARGUMENTS
-auto BPLUSTREE_TYPE::GetRootPageId() -> page_id_t { return 0; }
+auto BPLUSTREE_TYPE::GetRootPageId() -> page_id_t { return root_page_id_; }
 
 /*****************************************************************************
  * UTILITIES AND DEBUG

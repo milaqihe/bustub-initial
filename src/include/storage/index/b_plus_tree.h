@@ -77,6 +77,10 @@ class BPlusTree {
  private:
   void UpdateRootPageId(int insert_record = 0);
 
+  auto FindLeafPage(const KeyType &key, bool leftmost = false) -> Page *;
+
+  void InsertIntoParent(page_id_t parent_page_id, page_id_t old_page_id, const KeyType &key, page_id_t new_page_id);
+
   /* Debug Routines for FREE!! */
   void ToGraph(BPlusTreePage *page, BufferPoolManager *bpm, std::ofstream &out) const;
 
