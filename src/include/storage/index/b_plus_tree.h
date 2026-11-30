@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "concurrency/transaction.h"
+#include "storage/index/b_plus_tree_latch.h"
 #include "storage/index/index_iterator.h"
 #include "storage/page/b_plus_tree_internal_page.h"
 #include "storage/page/b_plus_tree_leaf_page.h"
@@ -57,6 +58,9 @@ class BPlusTree {
   // return the page id of the root node
   auto GetRootPageId() -> page_id_t;
 
+  // Returns a pinned, READ-LATCHED leaf; caller must RUnlatch before Unpin.
+  auto FindLeafPage(const KeyType &key, bool leftmost = false) -> Page *;
+
   // index iterator
   auto Begin() -> INDEXITERATOR_TYPE;
   auto Begin(const KeyType &key) -> INDEXITERATOR_TYPE;
@@ -75,12 +79,19 @@ class BPlusTree {
   void RemoveFromFile(const std::string &file_name, Transaction *transaction = nullptr);
 
  private:
+  friend class BPlusTreeConcurrencyTest;
+
+  auto FindLeafPage(const KeyType &key, BPlusTreeLatchContext *context, bool leftmost = false) -> Page *;
+  void SetRootPageId(page_id_t page_id, BPlusTreeLatchContext *context, int insert_record = 0);
+
   void UpdateRootPageId(int insert_record = 0);
 
   /* Debug Routines for FREE!! */
   void ToGraph(BPlusTreePage *page, BufferPoolManager *bpm, std::ofstream &out) const;
 
   void ToString(BPlusTreePage *page, BufferPoolManager *bpm) const;
+
+  mutable BPlusTreeLatchState latch_state_;
 
   // member variable
   std::string index_name_;
