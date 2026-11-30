@@ -283,6 +283,9 @@ add_custom_target(submit-p1
 include(cmake/Project1.cmake)
 
 set(P2_FILES
+        "src/include/storage/index/b_plus_tree_latch.h"
+        "src/include/common/rwlatch.h"
+        "src/include/storage/page/page.h"
         "src/include/storage/page/b_plus_tree_page.h"
         "src/storage/page/b_plus_tree_page.cpp"
         "src/include/storage/page/b_plus_tree_internal_page.h"

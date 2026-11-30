@@ -29,6 +29,8 @@ class ReaderWriterLatch {
    */
   void WLock() { mutex_.lock(); }
 
+  auto TryWLock() -> bool { return mutex_.try_lock(); }
+
   /**
    * Release a write latch.
    */
@@ -38,6 +40,8 @@ class ReaderWriterLatch {
    * Acquire a read latch.
    */
   void RLock() { mutex_.lock_shared(); }
+
+  auto TryRLock() -> bool { return mutex_.try_lock_shared(); }
 
   /**
    * Release a read latch.

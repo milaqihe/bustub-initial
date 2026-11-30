@@ -51,11 +51,17 @@ class Page {
   /** Acquire the page write latch. */
   inline void WLatch() { rwlatch_.WLock(); }
 
+  /** Try a horizontal write latch without waiting. */
+  inline auto TryWLatch() -> bool { return rwlatch_.TryWLock(); }
+
   /** Release the page write latch. */
   inline void WUnlatch() { rwlatch_.WUnlock(); }
 
   /** Acquire the page read latch. */
   inline void RLatch() { rwlatch_.RLock(); }
+
+  /** Try a horizontal read latch without waiting. */
+  inline auto TryRLatch() -> bool { return rwlatch_.TryRLock(); }
 
   /** Release the page read latch. */
   inline void RUnlatch() { rwlatch_.RUnlock(); }

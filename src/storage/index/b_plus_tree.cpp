@@ -21,7 +21,12 @@ BPLUSTREE_TYPE::BPlusTree(std::string name, BufferPoolManager *buffer_pool_manag
  * Helper function to decide whether current b+tree is empty
  */
 INDEX_TEMPLATE_ARGUMENTS
-auto BPLUSTREE_TYPE::IsEmpty() const -> bool { return true; }
+auto BPLUSTREE_TYPE::IsEmpty() const -> bool {
+  latch_state_.root_latch_.RLock();
+  const bool empty = root_page_id_ == INVALID_PAGE_ID;
+  latch_state_.root_latch_.RUnlock();
+  return empty;
+}
 /*****************************************************************************
  * SEARCH
  *****************************************************************************/
@@ -32,7 +37,42 @@ auto BPLUSTREE_TYPE::IsEmpty() const -> bool { return true; }
  */
 INDEX_TEMPLATE_ARGUMENTS
 auto BPLUSTREE_TYPE::GetValue(const KeyType &key, std::vector<ValueType> *result, Transaction *transaction) -> bool {
-  return false;
+  BPlusTreeLatchContext context(buffer_pool_manager_, &latch_state_, BPlusTreeOperation::SEARCH, transaction);
+  Page *page = FindLeafPage(key, &context);
+  if (page == nullptr) {
+    return false;
+  }
+  ValueType value;
+  const bool found = reinterpret_cast<LeafPage *>(page->GetData())->Lookup(key, &value, comparator_);
+  if (found) {
+    result->push_back(value);
+  }
+  return found;
+}
+
+INDEX_TEMPLATE_ARGUMENTS
+auto BPLUSTREE_TYPE::FindLeafPage(const KeyType &key, bool leftmost) -> Page * {
+  BPlusTreeLatchContext context(buffer_pool_manager_, &latch_state_, BPlusTreeOperation::SEARCH);
+  if (FindLeafPage(key, &context, leftmost) == nullptr) {
+    return nullptr;
+  }
+  return context.TakeLeaf();
+}
+
+INDEX_TEMPLATE_ARGUMENTS
+auto BPLUSTREE_TYPE::FindLeafPage(const KeyType &key, BPlusTreeLatchContext *context, bool leftmost) -> Page * {
+  if (root_page_id_ == INVALID_PAGE_ID) {
+    return nullptr;
+  }
+  Page *page = context->CrabTo(root_page_id_);
+  auto *node = reinterpret_cast<BPlusTreePage *>(page->GetData());
+  while (!node->IsLeafPage()) {
+    auto *internal = reinterpret_cast<InternalPage *>(node);
+    const page_id_t child = leftmost ? internal->ValueAt(0) : internal->Lookup(key, comparator_);
+    page = context->CrabTo(child);
+    node = reinterpret_cast<BPlusTreePage *>(page->GetData());
+  }
+  return page;
 }
 
 /*****************************************************************************
@@ -94,7 +134,19 @@ auto BPLUSTREE_TYPE::End() -> INDEXITERATOR_TYPE { return INDEXITERATOR_TYPE(); 
  * @return Page id of the root of this tree
  */
 INDEX_TEMPLATE_ARGUMENTS
-auto BPLUSTREE_TYPE::GetRootPageId() -> page_id_t { return 0; }
+auto BPLUSTREE_TYPE::GetRootPageId() -> page_id_t {
+  latch_state_.root_latch_.RLock();
+  const page_id_t root = root_page_id_;
+  latch_state_.root_latch_.RUnlock();
+  return root;
+}
+
+INDEX_TEMPLATE_ARGUMENTS
+void BPLUSTREE_TYPE::SetRootPageId(page_id_t page_id, BPlusTreeLatchContext *context, int insert_record) {
+  BUSTUB_ASSERT(context->HoldsRootWrite(), "changing root requires the root entrance write latch");
+  root_page_id_ = page_id;
+  UpdateRootPageId(insert_record);
+}
 
 /*****************************************************************************
  * UTILITIES AND DEBUG
@@ -109,7 +161,12 @@ auto BPLUSTREE_TYPE::GetRootPageId() -> page_id_t { return 0; }
  */
 INDEX_TEMPLATE_ARGUMENTS
 void BPLUSTREE_TYPE::UpdateRootPageId(int insert_record) {
-  auto *header_page = static_cast<HeaderPage *>(buffer_pool_manager_->FetchPage(HEADER_PAGE_ID));
+  Page *page = buffer_pool_manager_->FetchPage(HEADER_PAGE_ID);
+  if (page == nullptr) {
+    throw Exception(ExceptionType::OUT_OF_MEMORY, "B+ tree header FetchPage: buffer pool exhausted");
+  }
+  page->WLatch();
+  auto *header_page = reinterpret_cast<HeaderPage *>(page->GetData());
   if (insert_record != 0) {
     // create a new record<index_name + root_page_id> in header_page
     header_page->InsertRecord(index_name_, root_page_id_);
@@ -117,6 +174,7 @@ void BPLUSTREE_TYPE::UpdateRootPageId(int insert_record) {
     // update root_page_id in header_page
     header_page->UpdateRecord(index_name_, root_page_id_);
   }
+  page->WUnlatch();
   buffer_pool_manager_->UnpinPage(HEADER_PAGE_ID, true);
 }
 
