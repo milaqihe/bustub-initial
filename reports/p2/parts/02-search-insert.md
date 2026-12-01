@@ -2,7 +2,7 @@
 
 - 姓名 / GitHub：梁怡莲 / `yawyhdhdn`。
 - 开发分支：`p2/02-search-insert`。
-- 对应 PR / 被测提交：PR 待创建（base 为 `project2`）；分支基线 `1cd6e7d`（已合并 1 号 页面模块），实现与报告提交为 `9f0c46f`。
+- 对应 PR / 被测提交：PR #9（base 为 `project2`，https://github.com/milaqihe/bustub-initial/pull/9）；分支基线 `1cd6e7d`（已合并 1 号 页面模块），实现与报告提交为 `9f0c46f`。
 
 ## 设计与实际实现
 
