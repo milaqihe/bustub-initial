@@ -180,7 +180,7 @@ void BPLUSTREE_TYPE::InsertIntoParent(page_id_t parent_page_id, page_id_t old_pa
   page_id_t grandparent_page_id = parent->GetParentPageId();
 
   if (parent->GetSize() >= parent->GetMaxSize()) {
-    const int split_index = parent->GetMinSize();
+    const int split_index = parent->GetSize() / 2;
     const KeyType up_key = parent->KeyAt(split_index);
 
     page_id_t new_internal_page_id;

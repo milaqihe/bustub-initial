@@ -2,7 +2,7 @@
 
 - 姓名 / GitHub：梁怡莲 / `yawyhdhdn`。
 - 开发分支：`p2/02-search-insert`。
-- 对应 PR / 被测提交：PR 待创建（base 为 `project2`）；被测提交 `4797a7a`。
+- 对应 PR / 被测提交：PR 待创建（base 为 `project2`）；分支基于 `1cd6e7d`（已合并 1 号 页面模块），实现提交的哈希在提交后回填。
 
 ## 设计与实际实现
 
@@ -47,7 +47,7 @@ auto FindLeafPage(const KeyType &key, bool leftmost = false) -> Page *;
 4. 叶子页已满：`NewPage` 建新叶 → `Init`（父页先取原叶子的父页号）→ 原叶 `MoveHalfTo` 搬走右半并自动接好 `next` 链 → 分隔键取 `新叶->KeyAt(0)` → 按 `comparator_(key, middle_key)` 决定写入左叶还是右叶 → 两页都 dirty `Unpin` → 调用 `InsertIntoParent`。
 5. `InsertIntoParent`：父页为 `INVALID_PAGE_ID` 说明刚才分裂的是根，`NewPage` 建内部页 → `PopulateNewRoot` 直接得到 2 个孩子的根 → 更新 `root_page_id_` 并 `UpdateRootPageId(0)` → 修正两个孩子的父指针。
 6. 父页存在且未满：`InsertNodeAfter` 插入新孩子，再显式把新孩子的父指针改成该父页。
-7. 父页已满：`split_index = 父页->GetMinSize()`，**在 `MoveHalfTo` 之前**取 `up_key = 父页->KeyAt(split_index)`（分裂后新页第 0 个 key 会被重置成空键）→ `MoveHalfTo` 把右半搬到新内部页 → 用 `new_internal->ValueIndex(old_page_id)` 判断旧孩子落在左页还是右页，把新孩子插到它后面，并修正新孩子的父指针 → 以 `up_key` 递归 `InsertIntoParent`。
+7. 父页已满：`split_index = 父页->GetSize() / 2`，这个下标必须与 1 号 `InternalPage::MoveHalfTo` 的搬运起点用同一公式（根内部页的 `GetMinSize()` 恒为 2，但分裂仍按 size 均分），**在 `MoveHalfTo` 之前**取 `up_key = 父页->KeyAt(split_index)`（分裂后新页第 0 个 key 会被重置成空键）→ `MoveHalfTo` 把右半搬到新内部页 → 用 `new_internal->ValueIndex(old_page_id)` 判断旧孩子落在左页还是右页，把新孩子插到它后面，并修正新孩子的父指针 → 以 `up_key` 递归 `InsertIntoParent`。
 
 ## 具体示例与图
 
@@ -92,7 +92,7 @@ flowchart TD
 | 5 | 插入 8 | 叶 3 = [5, 6, 7, 8]，满 |
 | 6 | 插入 9 | 叶 3 分裂：叶 3 = [5, 6]，叶 4 = [7, 8]，分隔键 7；9 ≥ 7 写入叶 4 → [7, 8, 9]；根 3 = [叶 1, 3 → 叶 2, 5 → 叶 3, 7 → 叶 4]，根达到 `max_size` |
 | 7 | 插入 10 | 叶 4 = [7, 8, 9, 10]，满 |
-| 8 | 插入 11 | 叶 4 分裂：叶 4 = [7, 8]，叶 5 = [9, 10]，分隔键 9；11 ≥ 9 写入叶 5 → [9, 10, 11]；父页 3 已满，`split_index = GetMinSize() = 2`，`up_key = KeyAt(2) = 5`；根 3 保留 [叶 1, 3 → 叶 2]，新内部页 7 = [叶 3, 7 → 叶 4, 9 → 叶 5]；建新根 8 = [3, 5 → 7] |
+| 8 | 插入 11 | 叶 4 分裂：叶 4 = [7, 8]，叶 5 = [9, 10]，分隔键 9；11 ≥ 9 写入叶 5 → [9, 10, 11]；父页 3 已满，`split_index = GetSize() / 2 = 2`，`up_key = KeyAt(2) = 5`；根 3 保留 [叶 1, 3 → 叶 2]，新内部页 7 = [叶 3, 7 → 叶 4, 9 → 叶 5]；建新根 8 = [3, 5 → 7] |
 
 最终结构：
 
@@ -115,7 +115,7 @@ flowchart TD
 
 ### 小容量边界观察
 
-`leaf_max_size=3, internal_max_size=3` 插入 30 个键时结构正确但退化成较长的单链（根一路为 `147 → 119 → 94 → 72 …`）。原因是根内部页的 `GetMinSize()` 为 2，`MoveHalfTo` 把 3 个孩子切成"左 2 右 1"，每两次叶分裂就会再次触发根分裂。默认容量（约 254 / 339）下按 `max_size / 2` 均分，不会出现这种退化，故仅作为边界现象记录，不视为缺陷。
+`leaf_max_size=3, internal_max_size=3` 插入 30 个键时结果全部可查，但树形比默认容量下深得多。原因是 1 号 在 `ade83cf` 里把 `InternalPage::MoveHalfTo` 的起点从 `GetMinSize()` 改成 `GetSize() / 2`：内部页满 3 个孩子时按 1 + 2 切开，而非根内部页的最小占用是 `3 / 2 = 1`，于是一路可以维持"每层左侧只挂 1 个孩子"的形状，高度随之线性增长。默认容量（叶约 254、内部约 339）下按 `max_size / 2` 均分，不会出现这种情况，故仅作为容量过小时的边界现象记录，不视为缺陷。这一点也说明：树层取 `up_key` 的分裂下标必须与页内 `MoveHalfTo` 的公式严格同源，任何一侧改公式都会让分隔键错位。
 
 ## 测试与实际结果
 
@@ -127,16 +127,16 @@ cmake --build build/p2-asan --target b_plus_tree_insert_test -j 4
 ./build/p2-asan/test/b_plus_tree_insert_test
 ```
 
-- 实际结果：4 项全部通过，总计约 0.94 s。
+- 实际结果：4 项全部通过，总计约 0.80 s（合并 1 号 页面模块后重测）。
 
 | 用例 | 来源 | 结果 | 覆盖点 |
 | --- | --- | --- | --- |
 | `InsertTest1` | 仓库原有 | 通过 | 升序插入 1..5 后逐键点查 |
 | `InsertTest2` | 仓库原有 | 通过 | 降序插入 5..1 后逐键点查 |
-| `ScaleTestC1` | 仓库原有 | 通过（约 925 ms） | 9999 个随机键插入与批量点查，`BufferPoolManagerInstance(5, ...)` 小缓冲池 |
-| `MultiLevelSplitTest` | 本次新增 | 通过（约 9 ms） | `BPlusTree(..., 3, 3)`、缓冲池 20 页；插入 1..30、重复键 5 拒绝、多层分裂后逐键点查 |
+| `ScaleTestC1` | 仓库原有 | 通过（约 774 ms） | 9999 个随机键插入与批量点查，`BufferPoolManagerInstance(5, ...)` 小缓冲池 |
+| `MultiLevelSplitTest` | 本次新增 | 通过（约 15 ms） | `BPlusTree(..., 3, 3)`、缓冲池 20 页；插入 1..30、重复键 5 拒绝、多层分裂后逐键点查 |
 
-- 静态检查：`cmake --build build/p2-asan --target check-clang-tidy-p2` 无告警；`clang-format-14` 已对三个改动文件执行。
+- 静态检查：`cmake --build build/p2-asan --target check-clang-tidy-p2` 无告警；`clang-format-14` 已对三个改动文件执行，`clang-format-14 --dry-run --Werror` 无输出。
 - 口径说明：`ScaleTestC1` 的第二阶段（`Remove` 全部键后重新插入）当前并未真正生效，因为 3 号的 `Remove` 仍是空实现，删除不生效，重新插入全部被判为重复键。该用例通过只能证明"插入 + 点查"正确，删除相关结论需等 3 号模块合入后重跑。
 
 ## 问题与修复
@@ -160,6 +160,13 @@ cmake --build build/p2-asan --target b_plus_tree_insert_test -j 4
 - 根因：`ASSERT_EQ(rids.size(), 1)` 失败会立即从测试体返回，跳过末尾的 `delete` 与 `UnpinPage`，属于断言提前返回造成的假泄漏，并非代码泄漏。
 - 处理：结构修复后用例通过，泄漏报告消失；测试保留 `ASSERT_EQ` 以保证查询失败时不会越界访问空的 `rids`。
 
+**问题 4：合并 1 号 页面模块后，内部页分裂点公式变更导致 `up_key` 错位**
+
+- 现象：把 `project2` 的最新提交合入后重跑，前三个用例仍通过，`MultiLevelSplitTest` 在 `GetValue` 处失败（`rids.size()` 为 0，部分键不可达）；把 `split_index` 误写成 `GetSize()`（漏掉 `/ 2`）时，重复键 5 的插入还会返回 `true`。
+- 根因：1 号 的 `ade83cf` 把 `InternalPage::MoveHalfTo` 的搬运起点由 `GetMinSize()` 改为 `GetSize() / 2`；本任务仍按 `GetMinSize()` 计算。根内部页的 `GetMinSize()` 恒为 2，而 `internal_max_size = 3` 时她实际从下标 1 开始搬，`KeyAt(2)` 已落到无效键上，新根的分隔键比真实边界大一项，右侧子树整片不可达。
+- 修复：`InsertIntoParent` 改为 `split_index = parent->GetSize() / 2`，与页内 `MoveHalfTo` 的起点严格同源；`up_key` 仍在该调用之前取，避免新页第 0 个 key 被重置。
+- 回归：4 项用例全绿、无泄漏报告；`GetValue(1..30)` 全部命中，重复键 5 返回 `false`。
+
 ## 本人贡献与答辩
 
 - `src/include/storage/index/b_plus_tree.h`：新增 `FindLeafPage`、`InsertIntoParent` 两个私有方法声明。
@@ -171,6 +178,6 @@ cmake --build build/p2-asan --target b_plus_tree_insert_test -j 4
 
 1. 遍历只保留一个公共入口 `FindLeafPage`，避免 2/3/4/5 号各自实现互不兼容的下行逻辑；返回 pin 未释放的页，把释放责任显式交给调用方。
 2. 重复键与满页分开判断，不依赖页内 `Insert` 的返回值，避免"重复"与"已满"混淆导致覆盖或丢数据。
-3. 内部页分裂时先取 `up_key` 再 `MoveHalfTo`，因为页内实现会把新页第 0 个 key 重置为空键。
+3. 内部页分裂时先取 `up_key` 再 `MoveHalfTo`（页内实现会把新页第 0 个 key 重置为空键），且 `split_index` 取 `GetSize() / 2`，与 1 号 `MoveHalfTo` 的起点公式保持同源，避免合并期间公式不一致导致分隔键错位。
 4. 分裂后显式修正新孩子的父指针，把 `INTERFACES.md` 中"页面搬移后维护 parent_page_id"的约定落实到代码。
 5. 先做小容量用例（3/3 与 4/4）再跑 9999 键规模测试，使分裂、连续分裂与建新根在小规模内即可复现和验证。
