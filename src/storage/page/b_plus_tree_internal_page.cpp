@@ -193,7 +193,8 @@ void B_PLUS_TREE_INTERNAL_PAGE_TYPE::CopyFirstFrom(const MappingType &pair, Buff
 INDEX_TEMPLATE_ARGUMENTS
 void B_PLUS_TREE_INTERNAL_PAGE_TYPE::MoveHalfTo(BPlusTreeInternalPage *recipient,
                                                 BufferPoolManager *buffer_pool_manager) {
-  const int start_index = GetMinSize();
+  // A root has minimum size 2, but splitting still divides its entries in half.
+  const int start_index = GetSize() / 2;
   if (recipient == nullptr || GetSize() <= start_index) {
     return;
   }

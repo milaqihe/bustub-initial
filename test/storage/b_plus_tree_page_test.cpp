@@ -228,4 +228,28 @@ TEST(BPlusTreePageTest, InternalSplitAndRedistribution) {
   EXPECT_EQ(right->ValueAt(4), 401);
 }
 
+TEST(BPlusTreePageTest, InternalRootSplitUsesHalfCapacity) {
+  Page root_storage;
+  Page sibling_storage;
+  auto *root = reinterpret_cast<InternalPage *>(root_storage.GetData());
+  auto *sibling = reinterpret_cast<InternalPage *>(sibling_storage.GetData());
+  root->Init(70, INVALID_PAGE_ID, 6);
+  sibling->Init(71, 80, 6);
+  root->PopulateNewRoot(100, MakeKey(20), 101);
+  for (int i = 1; i <= 4; i++) {
+    root->InsertNodeAfter(100 + i, MakeKey(20 + i * 10), 101 + i);
+  }
+  const Key promoted = root->KeyAt(3);
+  root->MoveHalfTo(sibling, nullptr);
+  root->SetParentPageId(80);
+  EXPECT_EQ(root->GetSize(), 3);
+  EXPECT_EQ(sibling->GetSize(), 3);
+  EXPECT_GE(root->GetSize(), root->GetMinSize());
+  EXPECT_GE(sibling->GetSize(), sibling->GetMinSize());
+  EXPECT_EQ(promoted.ToString(), 40);
+  EXPECT_EQ(root->ValueAt(2), 102);
+  EXPECT_EQ(sibling->ValueAt(0), 103);
+  EXPECT_EQ(sibling->ValueAt(2), 105);
+}
+
 }  // namespace bustub
