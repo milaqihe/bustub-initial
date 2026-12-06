@@ -57,6 +57,9 @@ class BPlusTree {
   // return the page id of the root node
   auto GetRootPageId() -> page_id_t;
 
+  // Single-threaded P2 baseline: returns a pinned, unlatched leaf. Caller Unpins.
+  auto FindLeafPage(const KeyType &key, bool leftmost = false) -> Page *;
+
   // index iterator
   auto Begin() -> INDEXITERATOR_TYPE;
   auto Begin(const KeyType &key) -> INDEXITERATOR_TYPE;
@@ -77,9 +80,9 @@ class BPlusTree {
  private:
   void UpdateRootPageId(int insert_record = 0);
 
-  auto FindLeafPage(const KeyType &key, bool leftmost = false) -> Page *;
-
   void InsertIntoParent(page_id_t parent_page_id, page_id_t old_page_id, const KeyType &key, page_id_t new_page_id);
+
+  void SetChildParent(page_id_t child_page_id, page_id_t parent_page_id);
 
   /* Debug Routines for FREE!! */
   void ToGraph(BPlusTreePage *page, BufferPoolManager *bpm, std::ofstream &out) const;

@@ -30,7 +30,7 @@ auto BPLUSTREE_TYPE::FindLeafPage(const KeyType &key, bool leftmost) -> Page * {
   }
   Page *page = buffer_pool_manager_->FetchPage(root_page_id_);
   if (page == nullptr) {
-    return nullptr;
+    throw Exception(ExceptionType::OUT_OF_MEMORY, "B+ tree FetchPage: buffer pool exhausted");
   }
   auto *node = reinterpret_cast<BPlusTreePage *>(page->GetData());
   while (!node->IsLeafPage()) {
@@ -39,7 +39,7 @@ auto BPLUSTREE_TYPE::FindLeafPage(const KeyType &key, bool leftmost) -> Page * {
     Page *child_page = buffer_pool_manager_->FetchPage(child_page_id);
     buffer_pool_manager_->UnpinPage(node->GetPageId(), false);
     if (child_page == nullptr) {
-      return nullptr;
+      throw Exception(ExceptionType::OUT_OF_MEMORY, "B+ tree child FetchPage: buffer pool exhausted");
     }
     page = child_page;
     node = reinterpret_cast<BPlusTreePage *>(page->GetData());
@@ -91,7 +91,7 @@ auto BPLUSTREE_TYPE::Insert(const KeyType &key, const ValueType &value, Transact
     page_id_t page_id;
     Page *page = buffer_pool_manager_->NewPage(&page_id);
     if (page == nullptr) {
-      return false;
+      throw Exception(ExceptionType::OUT_OF_MEMORY, "B+ tree NewPage: buffer pool exhausted");
     }
     auto *leaf = reinterpret_cast<LeafPage *>(page->GetData());
     leaf->Init(page_id, INVALID_PAGE_ID, leaf_max_size_);
@@ -119,7 +119,7 @@ auto BPLUSTREE_TYPE::Insert(const KeyType &key, const ValueType &value, Transact
     Page *new_page = buffer_pool_manager_->NewPage(&new_leaf_page_id);
     if (new_page == nullptr) {
       buffer_pool_manager_->UnpinPage(leaf->GetPageId(), false);
-      return false;
+      throw Exception(ExceptionType::OUT_OF_MEMORY, "B+ tree split NewPage: buffer pool exhausted");
     }
     auto *new_leaf = reinterpret_cast<LeafPage *>(new_page->GetData());
     new_leaf->Init(new_leaf_page_id, leaf->GetParentPageId(), leaf_max_size_);
@@ -150,31 +150,22 @@ void BPLUSTREE_TYPE::InsertIntoParent(page_id_t parent_page_id, page_id_t old_pa
     page_id_t new_root_page_id;
     Page *page = buffer_pool_manager_->NewPage(&new_root_page_id);
     if (page == nullptr) {
-      return;
+      throw Exception(ExceptionType::OUT_OF_MEMORY, "B+ tree root NewPage: buffer pool exhausted");
     }
     auto *root = reinterpret_cast<InternalPage *>(page->GetData());
     root->Init(new_root_page_id, INVALID_PAGE_ID, internal_max_size_);
     root->PopulateNewRoot(old_page_id, key, new_page_id);
     root_page_id_ = new_root_page_id;
-    UpdateRootPageId(0);
-
-    Page *old_page = buffer_pool_manager_->FetchPage(old_page_id);
-    if (old_page != nullptr) {
-      reinterpret_cast<BPlusTreePage *>(old_page->GetData())->SetParentPageId(new_root_page_id);
-      buffer_pool_manager_->UnpinPage(old_page_id, true);
-    }
-    Page *new_page = buffer_pool_manager_->FetchPage(new_page_id);
-    if (new_page != nullptr) {
-      reinterpret_cast<BPlusTreePage *>(new_page->GetData())->SetParentPageId(new_root_page_id);
-      buffer_pool_manager_->UnpinPage(new_page_id, true);
-    }
     buffer_pool_manager_->UnpinPage(new_root_page_id, true);
+    UpdateRootPageId(0);
+    SetChildParent(old_page_id, new_root_page_id);
+    SetChildParent(new_page_id, new_root_page_id);
     return;
   }
 
   Page *page = buffer_pool_manager_->FetchPage(parent_page_id);
   if (page == nullptr) {
-    return;
+    throw Exception(ExceptionType::OUT_OF_MEMORY, "B+ tree parent FetchPage: buffer pool exhausted");
   }
   auto *parent = reinterpret_cast<InternalPage *>(page->GetData());
   page_id_t grandparent_page_id = parent->GetParentPageId();
@@ -187,11 +178,13 @@ void BPLUSTREE_TYPE::InsertIntoParent(page_id_t parent_page_id, page_id_t old_pa
     Page *new_page = buffer_pool_manager_->NewPage(&new_internal_page_id);
     if (new_page == nullptr) {
       buffer_pool_manager_->UnpinPage(parent_page_id, false);
-      return;
+      throw Exception(ExceptionType::OUT_OF_MEMORY, "B+ tree internal NewPage: buffer pool exhausted");
     }
     auto *new_internal = reinterpret_cast<InternalPage *>(new_page->GetData());
     new_internal->Init(new_internal_page_id, grandparent_page_id, internal_max_size_);
-    parent->MoveHalfTo(new_internal, buffer_pool_manager_);
+    // Repair child metadata after releasing both internal-page pins. With the
+    // header pinned, a three-frame pool has no frame left for children here.
+    parent->MoveHalfTo(new_internal, nullptr);
 
     page_id_t target_page_id = parent_page_id;
     if (new_internal->ValueIndex(old_page_id) >= 0) {
@@ -201,26 +194,36 @@ void BPLUSTREE_TYPE::InsertIntoParent(page_id_t parent_page_id, page_id_t old_pa
       parent->InsertNodeAfter(old_page_id, key, new_page_id);
     }
 
-    Page *new_child_page = buffer_pool_manager_->FetchPage(new_page_id);
-    if (new_child_page != nullptr) {
-      reinterpret_cast<BPlusTreePage *>(new_child_page->GetData())->SetParentPageId(target_page_id);
-      buffer_pool_manager_->UnpinPage(new_page_id, true);
+    std::vector<page_id_t> moved_children;
+    for (int i = 0; i < new_internal->GetSize(); i++) {
+      moved_children.push_back(new_internal->ValueAt(i));
     }
-
     buffer_pool_manager_->UnpinPage(new_internal_page_id, true);
-
     buffer_pool_manager_->UnpinPage(parent_page_id, true);
+
+    for (page_id_t child : moved_children) {
+      SetChildParent(child, new_internal_page_id);
+    }
+    if (target_page_id == parent_page_id) {
+      SetChildParent(new_page_id, parent_page_id);
+    }
     InsertIntoParent(grandparent_page_id, parent_page_id, up_key, new_internal_page_id);
     return;
   }
 
   parent->InsertNodeAfter(old_page_id, key, new_page_id);
-  Page *new_child_page = buffer_pool_manager_->FetchPage(new_page_id);
-  if (new_child_page != nullptr) {
-    reinterpret_cast<BPlusTreePage *>(new_child_page->GetData())->SetParentPageId(parent_page_id);
-    buffer_pool_manager_->UnpinPage(new_page_id, true);
-  }
   buffer_pool_manager_->UnpinPage(parent_page_id, true);
+  SetChildParent(new_page_id, parent_page_id);
+}
+
+INDEX_TEMPLATE_ARGUMENTS
+void BPLUSTREE_TYPE::SetChildParent(page_id_t child_page_id, page_id_t parent_page_id) {
+  Page *page = buffer_pool_manager_->FetchPage(child_page_id);
+  if (page == nullptr) {
+    throw Exception(ExceptionType::OUT_OF_MEMORY, "B+ tree parent repair FetchPage: buffer pool exhausted");
+  }
+  reinterpret_cast<BPlusTreePage *>(page->GetData())->SetParentPageId(parent_page_id);
+  buffer_pool_manager_->UnpinPage(child_page_id, true);
 }
 
 /*****************************************************************************
