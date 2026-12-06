@@ -78,3 +78,10 @@ TSAN_OPTIONS=halt_on_error=1 ./build/p2-tsan/test/b_plus_tree_latch_test --gtest
 何佳绮本轮完成锁资源管理、带锁读遍历、写遍历锁路径、安全判断、根号保护、横向 no-wait 接口和延迟回收，编写 11 项独立测试及 ASan/TSan 工作流，并修正集成时发现的内部根分裂错误。
 
 完整成员五验收尚需：成员二、三、四算法合入后，将写入/分裂/合并/迭代器接入 context，执行原整树并发测试、重复测试、TSan 和竞争测试。当前基础测试不能替代该阶段。
+
+
+## 2026-12-06 最新基线同步
+
+成员二 #9 已连同小缓冲池父指针修复合入 project2，成员三、四现在同步公共分支即可继续。#8 已合入同一基线并解决 b_plus_tree.h/.cpp 与 INTERFACES 冲突。
+
+公共 FindLeafPage 保持 project2 的 pin、未加锁契约；Draft 的读锁入口明确命名为 FindLeafPageRead，现有读遍历资源测试同步使用这个入口。GetValue 的 Draft 读锁路径继续使用 context。当前 Insert 仍是成员二的单线程实现，尚未接入写锁，因此 #8 继续保留 Draft，不能据此声称整树已支持并发写入。

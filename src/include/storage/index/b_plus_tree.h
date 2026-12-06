@@ -58,8 +58,11 @@ class BPlusTree {
   // return the page id of the root node
   auto GetRootPageId() -> page_id_t;
 
-  // Returns a pinned, READ-LATCHED leaf; caller must RUnlatch before Unpin.
+  // Single-threaded P2 baseline: returns a pinned, unlatched leaf. Caller Unpins.
   auto FindLeafPage(const KeyType &key, bool leftmost = false) -> Page *;
+
+  // Draft concurrency traversal: caller owns the read latch and pin.
+  auto FindLeafPageRead(const KeyType &key, bool leftmost = false) -> Page *;
 
   // index iterator
   auto Begin() -> INDEXITERATOR_TYPE;
@@ -85,6 +88,10 @@ class BPlusTree {
   void SetRootPageId(page_id_t page_id, BPlusTreeLatchContext *context, int insert_record = 0);
 
   void UpdateRootPageId(int insert_record = 0);
+
+  void InsertIntoParent(page_id_t parent_page_id, page_id_t old_page_id, const KeyType &key, page_id_t new_page_id);
+
+  void SetChildParent(page_id_t child_page_id, page_id_t parent_page_id);
 
   /* Debug Routines for FREE!! */
   void ToGraph(BPlusTreePage *page, BufferPoolManager *bpm, std::ofstream &out) const;

@@ -95,7 +95,7 @@ class BPlusTreeConcurrencyTest : public ::testing::Test {
 TEST_F(BPlusTreeConcurrencyTest, EmptyAndRootMetadata) {
   EXPECT_TRUE(tree_.IsEmpty());
   EXPECT_EQ(tree_.GetRootPageId(), INVALID_PAGE_ID);
-  EXPECT_EQ(tree_.FindLeafPage(KeyOf(10)), nullptr);
+  EXPECT_EQ(tree_.FindLeafPageRead(KeyOf(10)), nullptr);
   std::vector<RID> values;
   EXPECT_FALSE(tree_.GetValue(KeyOf(10), &values));
   BuildTree();
@@ -137,7 +137,7 @@ TEST_F(BPlusTreeConcurrencyTest, SafetyBoundariesAndRootExceptions) {
 
 TEST_F(BPlusTreeConcurrencyTest, ReadTraversalTransfersExactlyOneLatchAndPin) {
   BuildTree();
-  Page *page = tree_.FindLeafPage(KeyOf(10));
+  Page *page = tree_.FindLeafPageRead(KeyOf(10));
   ASSERT_NE(page, nullptr);
   EXPECT_EQ(page->GetPageId(), left_);
   EXPECT_EQ(page->GetPinCount(), 1);
@@ -151,7 +151,7 @@ TEST_F(BPlusTreeConcurrencyTest, ReadTraversalTransfersExactlyOneLatchAndPin) {
   EXPECT_FALSE(writer.get());
   page->RUnlatch();
   bpm_.UnpinPage(left_, false);
-  page = tree_.FindLeafPage(KeyOf(100), true);
+  page = tree_.FindLeafPageRead(KeyOf(100), true);
   EXPECT_EQ(page->GetPageId(), left_);
   page->RUnlatch();
   bpm_.UnpinPage(left_, false);

@@ -2,7 +2,9 @@
 
 负责人：何佳绮（milaqihe）。分支：`p2/05-concurrency`，合入目标：`project2`。
 
-本轮实现了可运行的锁管理、读遍历和独立并发测试。成员二的插入、成员三的删除、成员四的迭代器尚未实现，因此整树并发插入、分裂、合并、扫描仍待接入验收。
+2026-12-06 已同步最新 project2：成员二的查询／插入 #9 已修正并合入公共基线，成员三、四可直接基于它继续开发。
+
+#8 仍是并发联调 Draft：保留锁框架和带锁点查基础，普通 Insert/Remove/迭代器尚未完成并发接入，不能用于并发写入。公共 FindLeafPage 保持与 project2 一致的 pin、未加锁契约；新增明确命名的 FindLeafPageRead 供 Draft 读锁路径使用，不改变成员三、四当前基线。
 
 ## 已实现接口
 
@@ -25,8 +27,11 @@ BPlusTreeLatchContext context(buffer_pool_manager_, &latch_state_, operation, tr
 `BPlusTree` 已接入：
 
 ```cpp
-// 返回 pin + 读锁的叶子页；空树返回 nullptr。
+// 公共单线程基线：pin、未加锁；调用方 Unpin。
 auto FindLeafPage(const KeyType &key, bool leftmost = false) -> Page *;
+
+// #8 Draft 读锁入口：pin + 读锁；调用方 RUnlatch 后 Unpin。
+auto FindLeafPageRead(const KeyType &key, bool leftmost = false) -> Page *;
 
 // 类内供插入、删除复用，页面归 context 管理。
 auto FindLeafPage(const KeyType &key, BPlusTreeLatchContext *context,
@@ -64,13 +69,13 @@ max_size 是页面实际可存条目数（内部页为孩子指针数），页�
 1. Remove 开头构造 DELETE context；使用带 context 的遍历，祖先路径在 transaction.GetPageSet() 中。
 2. 兄弟页用 TryFetchPage，持有的父页直接 FetchPage 复用。兄弟取锁失败时先退出作用域，从根重试，不能持着目标叶子等待兄弟。
 3. 完成借元素、合并后 MarkDirty 所有修改页；删除引用后 RetirePage；根收缩/删空通过 SetRootPageId 更新根号及 header。
-4. 页面内部搬移函数本身不加锁。内部页搬移时传 nullptr，随后逐个用 context.FetchPage 锁住被搬移孩子，修正 parent_page_id 并 MarkDirty；已有路径页会自动复用。不要让页内 helper 在没有孩子写锁时修改 parent_page_id。
+4. 页面内部搬移函数本身不加锁。内部页搬移时传 nullptr，随后逐个用 context.FetchPage 锁住被搬移孩子，修正 parent_page_id 并 MarkDirty；已有路径页会自动复用。不要让页内 helper 在没有孩子写锁时修改 parent_page_id。#9 的 SetChildParent 是单线程 helper，不能不加修改地用于并发写入；并发版本须统一纳入 context，并在修改前满足所需帧数，不能沿用“持锁页先 Unpin”的单线程做法。
 
 ## 成员四接入
 
 保留 #6 的结束态、移动语义、pin 归属。以下是并发阶段相对草案的变化：
 
-1. FindLeafPage(key, leftmost) 返回值已持读锁，Begin/构造函数接管这把读锁，不能再 RLatch 一次。
+1. 当前 project2 的 FindLeafPage(key, leftmost) 返回 pin、未加锁，先据此完成单线程迭代器。后续并发接入时统一改用 FindLeafPageRead，Begin/构造函数接管返回的读锁，不能再 RLatch 一次。
 2. 当前页读锁贯穿解引用、读取 next 到离开该页；析构、移动赋值覆盖旧对象、进入 End 时，先 RUnlatch 再 Unpin。
 3. 横向扫描：读取 next 时仍持当前页读锁；Fetch next 后用新增的 Page::TryRLatch。成功后释放旧页；失败则 Unpin next，并释放旧页及其读锁、转为结束态，抛出扫描冲突异常，由扫描调用方重新定位。不得把冲突伪装为正常扫描结束。
 4. 兄弟页与扫描横向取锁均采用 no-wait，消除与删除反向取兄弟锁时的循环等待。无并发冲突时仍先取得下一页读锁再放开旧页。
