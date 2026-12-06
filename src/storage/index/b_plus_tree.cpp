@@ -72,7 +72,43 @@ void BPLUSTREE_TYPE::Remove(const KeyType &key, Transaction *transaction) {}
  * @return : index iterator
  */
 INDEX_TEMPLATE_ARGUMENTS
-auto BPLUSTREE_TYPE::Begin() -> INDEXITERATOR_TYPE { return INDEXITERATOR_TYPE(); }
+auto BPLUSTREE_TYPE::Begin() -> INDEXITERATOR_TYPE {
+  if (root_page_id_ == INVALID_PAGE_ID) {
+    return INDEXITERATOR_TYPE();
+  }
+  Page *page = buffer_pool_manager_->FetchPage(root_page_id_);
+  if (page == nullptr) {
+    return INDEXITERATOR_TYPE();
+  }
+  auto *node = reinterpret_cast<BPlusTreePage *>(page->GetData());
+  while (!node->IsLeafPage()) {
+    auto *internal_page = reinterpret_cast<InternalPage *>(node);
+    page_id_t child_page_id = internal_page->ValueAt(0);
+    Page *child_page = buffer_pool_manager_->FetchPage(child_page_id);
+    buffer_pool_manager_->UnpinPage(page->GetPageId(), false);
+    if (child_page == nullptr) {
+      return INDEXITERATOR_TYPE();
+    }
+    page = child_page;
+    node = reinterpret_cast<BPlusTreePage *>(page->GetData());
+  }
+  auto *leaf_page = reinterpret_cast<LeafPage *>(node);
+  while (leaf_page->GetSize() == 0) {
+    page_id_t next_page_id = leaf_page->GetNextPageId();
+    if (next_page_id == INVALID_PAGE_ID) {
+      buffer_pool_manager_->UnpinPage(page->GetPageId(), false);
+      return INDEXITERATOR_TYPE();
+    }
+    Page *next_page = buffer_pool_manager_->FetchPage(next_page_id);
+    buffer_pool_manager_->UnpinPage(page->GetPageId(), false);
+    if (next_page == nullptr) {
+      return INDEXITERATOR_TYPE();
+    }
+    page = next_page;
+    leaf_page = reinterpret_cast<LeafPage *>(page->GetData());
+  }
+  return INDEXITERATOR_TYPE(buffer_pool_manager_, page, 0);
+}
 
 /*
  * Input parameter is low key, find the leaf page that contains the input key
@@ -80,7 +116,68 @@ auto BPLUSTREE_TYPE::Begin() -> INDEXITERATOR_TYPE { return INDEXITERATOR_TYPE()
  * @return : index iterator
  */
 INDEX_TEMPLATE_ARGUMENTS
-auto BPLUSTREE_TYPE::Begin(const KeyType &key) -> INDEXITERATOR_TYPE { return INDEXITERATOR_TYPE(); }
+auto BPLUSTREE_TYPE::Begin(const KeyType &key) -> INDEXITERATOR_TYPE {
+  if (root_page_id_ == INVALID_PAGE_ID) {
+    return INDEXITERATOR_TYPE();
+  }
+  Page *page = buffer_pool_manager_->FetchPage(root_page_id_);
+  if (page == nullptr) {
+    return INDEXITERATOR_TYPE();
+  }
+  auto *node = reinterpret_cast<BPlusTreePage *>(page->GetData());
+  while (!node->IsLeafPage()) {
+    auto *internal_page = reinterpret_cast<InternalPage *>(node);
+    int child_index = 0;
+    int left = 1;
+    int right = internal_page->GetSize() - 1;
+    while (left <= right) {
+      int mid = left + (right - left) / 2;
+      if (comparator_(internal_page->KeyAt(mid), key) <= 0) {
+        child_index = mid;
+        left = mid + 1;
+      } else {
+        right = mid - 1;
+      }
+    }
+    page_id_t child_page_id = internal_page->ValueAt(child_index);
+    Page *child_page = buffer_pool_manager_->FetchPage(child_page_id);
+    buffer_pool_manager_->UnpinPage(page->GetPageId(), false);
+    if (child_page == nullptr) {
+      return INDEXITERATOR_TYPE();
+    }
+    page = child_page;
+    node = reinterpret_cast<BPlusTreePage *>(page->GetData());
+  }
+  auto *leaf_page = reinterpret_cast<LeafPage *>(node);
+  int index = leaf_page->GetSize();
+  int left = 0;
+  int right = leaf_page->GetSize() - 1;
+  while (left <= right) {
+    int mid = left + (right - left) / 2;
+    if (comparator_(leaf_page->KeyAt(mid), key) < 0) {
+      left = mid + 1;
+    } else {
+      index = mid;
+      right = mid - 1;
+    }
+  }
+  while (index >= leaf_page->GetSize()) {
+    page_id_t next_page_id = leaf_page->GetNextPageId();
+    if (next_page_id == INVALID_PAGE_ID) {
+      buffer_pool_manager_->UnpinPage(page->GetPageId(), false);
+      return INDEXITERATOR_TYPE();
+    }
+    Page *next_page = buffer_pool_manager_->FetchPage(next_page_id);
+    buffer_pool_manager_->UnpinPage(page->GetPageId(), false);
+    if (next_page == nullptr) {
+      return INDEXITERATOR_TYPE();
+    }
+    page = next_page;
+    leaf_page = reinterpret_cast<LeafPage *>(page->GetData());
+    index = 0;
+  }
+  return INDEXITERATOR_TYPE(buffer_pool_manager_, page, index);
+}
 
 /*
  * Input parameter is void, construct an index iterator representing the end
@@ -88,7 +185,10 @@ auto BPLUSTREE_TYPE::Begin(const KeyType &key) -> INDEXITERATOR_TYPE { return IN
  * @return : index iterator
  */
 INDEX_TEMPLATE_ARGUMENTS
-auto BPLUSTREE_TYPE::End() -> INDEXITERATOR_TYPE { return INDEXITERATOR_TYPE(); }
+auto BPLUSTREE_TYPE::End() -> INDEXITERATOR_TYPE {
+  // 结束态以 page_ 为空表示，不持有任何页面的 pin，因此返回默认构造的迭代器。
+  return INDEXITERATOR_TYPE();
+}
 
 /**
  * @return Page id of the root of this tree
