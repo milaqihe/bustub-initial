@@ -48,7 +48,7 @@ jobs:
       - name: Run page and latch tests
         env:
           ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
-          TSAN_OPTIONS: halt_on_error=1
+          TSAN_OPTIONS: halt_on_error=1:second_deadlock_stack=1
         run: |
           ./build/test/b_plus_tree_page_test
           ./build/test/b_plus_tree_latch_test --gtest_repeat=20 --gtest_break_on_failure

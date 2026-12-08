@@ -107,3 +107,6 @@ TSAN_OPTIONS=halt_on_error=1 ./build/p2-tsan/test/b_plus_tree_latch_test --gtest
 | P1 回归 48 项 | 通过 | 未另行重复 |
 
 因此每种 sanitizer 的三组并发重复测试合计 380 次。删除、合并、删除混合、删除后扫描和 contention 尚待成员三实现；#8 保持 Draft，不标记整个任务五验收完成。远端 Linux Clang 14 结果以本次提交 Actions 为准。
+
+
+Linux Clang 14 首轮 TSan 在“新页发布前先持 header 再阻塞获取根页锁、以后持根页再获取 header”处报告 lock-order-inversion。NewPage 返回的页尚未发布且由当前线程独占，因此改为 TryWLatch 并断言必须成功，明确该路径不应等待其他持锁者；保留 TSan 死锁检测和 halt_on_error，未添加 suppression。实际重跑结果见本修正提交的 Actions。

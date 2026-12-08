@@ -124,7 +124,11 @@ class BPlusTreeLatchContext {
     if (page == nullptr) {
       throw Exception(ExceptionType::OUT_OF_MEMORY, "B+ tree NewPage: buffer pool exhausted");
     }
-    page->WLatch();
+    // NewPage returns a privately pinned, unpublished page. Its latch must be
+    // free; a nonblocking acquisition also expresses that this is not a wait
+    // edge from an old child/header to a future structural ancestor.
+    const bool acquired = page->TryWLatch();
+    BUSTUB_ASSERT(acquired, "a newly allocated page must have no latch owner");
     transaction_->AddIntoPageSet(page);
     MarkDirty(page);
     return page;
