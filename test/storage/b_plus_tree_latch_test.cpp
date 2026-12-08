@@ -66,10 +66,10 @@ class BPlusTreeConcurrencyTest : public ::testing::Test {
   void MakePathUnsafe() {
     Context context(&bpm_, State(), Operation::INSERT);
     Page *root = context.FetchPage(root_);
-    reinterpret_cast<Internal *>(root->GetData())->SetMaxSize(3);
+    reinterpret_cast<Internal *>(root->GetData())->SetMaxSize(2);
     context.MarkDirty(root);
     Page *left = context.FetchPage(left_);
-    reinterpret_cast<Leaf *>(left->GetData())->SetMaxSize(3);
+    reinterpret_cast<Leaf *>(left->GetData())->SetMaxSize(2);
     context.MarkDirty(left);
   }
 
@@ -118,7 +118,7 @@ TEST_F(BPlusTreeConcurrencyTest, SafetyBoundariesAndRootExceptions) {
   node->SetSize(2);
   EXPECT_TRUE(Context::IsSafe(node, Operation::INSERT));
   EXPECT_FALSE(Context::IsSafe(node, Operation::DELETE));
-  node->SetSize(3);
+  node->SetSize(4);
   EXPECT_FALSE(Context::IsSafe(node, Operation::INSERT));
   EXPECT_TRUE(Context::IsSafe(node, Operation::DELETE));
   node->SetParentPageId(INVALID_PAGE_ID);

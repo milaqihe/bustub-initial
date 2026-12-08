@@ -85,3 +85,25 @@ TSAN_OPTIONS=halt_on_error=1 ./build/p2-tsan/test/b_plus_tree_latch_test --gtest
 成员二 #9 已连同小缓冲池父指针修复合入 project2，成员三、四现在同步公共分支即可继续。#8 已合入同一基线并解决 b_plus_tree.h/.cpp 与 INTERFACES 冲突。
 
 公共 FindLeafPage 保持 project2 的 pin、未加锁契约；Draft 的读锁入口明确命名为 FindLeafPageRead，现有读遍历资源测试同步使用这个入口。GetValue 的 Draft 读锁路径继续使用 context。当前 Insert 仍是成员二的单线程实现，尚未接入写锁，因此 #8 继续保留 Draft，不能据此声称整树已支持并发写入。
+
+## 2026-12-08 实际并发接口接入
+
+何佳绮已把成员二 Insert 与成员四迭代器接入页面级并发控制：实际 GetValue/Insert/Begin、根号与 header、分裂传播、搬移孩子元数据、扫描跨页及资源释放均有锁保护。普通写入在安全节点释放祖先；满页分裂保留必要路径，先预分配分裂链；内部页缓冲合并待插入项后均分，容量 3 的 4 个孩子分为 2+2。
+
+迭代器接管叶子读锁并在跨页／析构／移动覆盖时先解锁再 Unpin。跨页 no-wait 冲突抛出 ScanConflictException，资源释放后由调用方重启扫描。公共 FindLeafPage 在此并发分支返回读锁＋pin；project2 目前仍为单线程 pin-only 接口，完整接口见 contracts/05-concurrency.md。
+
+新增 b_plus_tree_concurrent_integration_test 6 项：实际并发插入与稳定点查、重复键仅一个线程成功、扫描期间叶子分裂、迭代器移动释放旧读锁、跨页冲突明确抛出并释放 pin、三帧预分配失败保持既有记录并回收未发布页。数据完整性仍检查原键值、父指针、叶链和 header；并发版布局矩阵使用 64 帧，三帧情况单独验证明确资源错误，不再声称三帧足够保留整条写锁分裂路径。
+
+本地 macOS arm64 / AppleClang 21 / Debug：
+
+| 检查 | ASan | TSan |
+| --- | --- | --- |
+| 课程原并发插入 2 项 × 20 轮 | 40 次通过 | 40 次通过 |
+| 独立并发集成／资源 6 项 × 20 轮 | 120 次通过 | 120 次通过 |
+| 锁基础 11 项 × 20 轮 | 220 次通过 | 220 次通过 |
+| 迭代器（不依赖删除）9 项 | 通过 | 通过 |
+| 普通插入 4 项 | 通过 | 未另行重复 |
+| 分裂布局／小容量边界／90 组矩阵 3 项 | 通过 | 未另行重复 |
+| P1 回归 48 项 | 通过 | 未另行重复 |
+
+因此每种 sanitizer 的三组并发重复测试合计 380 次。删除、合并、删除混合、删除后扫描和 contention 尚待成员三实现；#8 保持 Draft，不标记整个任务五验收完成。远端 Linux Clang 14 结果以本次提交 Actions 为准。

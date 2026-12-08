@@ -1,3 +1,9 @@
+# 本分支的并发交接状态
+
+当前为成员五 #8 并发联调分支：GetValue、Insert、多层分裂、Begin 和 IndexIterator 已接入页面锁。公共 FindLeafPage/FindLeafPageRead 返回读锁＋pin，先 RUnlatch 后 Unpin；写操作使用类内 context 重载。
+
+公共 project2 当前保持单线程基线，成员三从它继续实现删除；下文记录单线程交接，切到本并发分支时以 [锁约定](contracts/05-concurrency.md) 的资源归属为准。成员五在成员三提交后负责适配 Remove 的写锁与回收。
+
 # P2 文件归属与接口交接
 
 此文件记录当前 project2 单线程共同基线。页面 #7 与查询／插入 #9 已集成，3/4 号按本页契约继续开发；并发 PR #8 尚待后续联调接入。

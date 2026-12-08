@@ -17,9 +17,16 @@
 #include <utility>
 
 #include "buffer/buffer_pool_manager.h"
+#include "common/exception.h"
 #include "storage/page/b_plus_tree_leaf_page.h"
 
 namespace bustub {
+
+/** A scan releases its page and aborts on a horizontal latch conflict; callers may restart. */
+class ScanConflictException : public Exception {
+ public:
+  ScanConflictException() : Exception(ExceptionType::EXECUTION, "B+ tree scan latch conflict: restart scan") {}
+};
 
 #define INDEXITERATOR_TYPE IndexIterator<KeyType, ValueType, KeyComparator>
 
@@ -29,7 +36,7 @@ class IndexIterator {
 
  public:
   IndexIterator();
-  IndexIterator(BufferPoolManager *buffer_pool_manager, Page *page, int index);
+  IndexIterator(BufferPoolManager *buffer_pool_manager, Page *page, int index, bool read_latched = false);
   ~IndexIterator();  // NOLINT
 
   IndexIterator(const IndexIterator &other) = delete;
@@ -48,9 +55,12 @@ class IndexIterator {
   auto operator!=(const IndexIterator &itr) const -> bool;
 
  private:
+  void Release();
+
   BufferPoolManager *buffer_pool_manager_{nullptr};
   Page *page_{nullptr};
   int index_{0};
+  bool read_latched_{false};
 };
 
 }  // namespace bustub

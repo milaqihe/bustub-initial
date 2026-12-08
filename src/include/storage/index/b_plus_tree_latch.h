@@ -3,6 +3,7 @@
 //===----------------------------------------------------------------------===//
 #pragma once
 
+#include <algorithm>
 #include <mutex>  // NOLINT
 #include <unordered_set>
 
@@ -68,13 +69,13 @@ class BPlusTreeLatchContext {
     state_->Reclaim(bpm_, transaction_);
   }
 
-  /** Conservative split-at-capacity rule; max_size counts entries/child pointers. */
+  /** A write below a non-full node cannot propagate past this node. */
   static auto IsSafe(const BPlusTreePage *node, BPlusTreeOperation operation) -> bool {
     if (operation == BPlusTreeOperation::SEARCH) {
       return true;
     }
     if (operation == BPlusTreeOperation::INSERT) {
-      return node->GetSize() < node->GetMaxSize() - 1;
+      return node->GetSize() < node->GetMaxSize();
     }
     // GetMinSize handles leaf root (1) and internal root (2) separately.
     return node->GetSize() > node->GetMinSize();
@@ -138,6 +139,21 @@ class BPlusTreeLatchContext {
   void RetirePage(Page *page) {
     BUSTUB_ASSERT(!IsRead(), "search cannot retire a tree page");
     transaction_->AddIntoDeletedPageSet(page->GetPageId());
+  }
+
+  /** Release a completed descendant while its structural parent remains write-latched. */
+  void ReleasePage(Page *page) {
+    auto pages = transaction_->GetPageSet();
+    auto it = std::find(pages->begin(), pages->end(), page);
+    BUSTUB_ASSERT(it != pages->end(), "context does not own this page");
+    pages->erase(it);
+    const page_id_t id = page->GetPageId();
+    if (IsRead()) {
+      page->RUnlatch();
+    } else {
+      page->WUnlatch();
+    }
+    bpm_->UnpinPage(id, dirty_.erase(id) != 0);
   }
 
   /** Transfer the final read-latched leaf and its pin to GetValue or the iterator. */

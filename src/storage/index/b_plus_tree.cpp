@@ -30,26 +30,7 @@ auto BPLUSTREE_TYPE::IsEmpty() const -> bool {
 
 INDEX_TEMPLATE_ARGUMENTS
 auto BPLUSTREE_TYPE::FindLeafPage(const KeyType &key, bool leftmost) -> Page * {
-  if (root_page_id_ == INVALID_PAGE_ID) {
-    return nullptr;
-  }
-  Page *page = buffer_pool_manager_->FetchPage(root_page_id_);
-  if (page == nullptr) {
-    throw Exception(ExceptionType::OUT_OF_MEMORY, "B+ tree FetchPage: buffer pool exhausted");
-  }
-  auto *node = reinterpret_cast<BPlusTreePage *>(page->GetData());
-  while (!node->IsLeafPage()) {
-    auto *inner = reinterpret_cast<InternalPage *>(node);
-    page_id_t child_page_id = leftmost ? inner->ValueAt(0) : inner->Lookup(key, comparator_);
-    Page *child_page = buffer_pool_manager_->FetchPage(child_page_id);
-    buffer_pool_manager_->UnpinPage(node->GetPageId(), false);
-    if (child_page == nullptr) {
-      throw Exception(ExceptionType::OUT_OF_MEMORY, "B+ tree child FetchPage: buffer pool exhausted");
-    }
-    page = child_page;
-    node = reinterpret_cast<BPlusTreePage *>(page->GetData());
-  }
-  return page;
+  return FindLeafPageRead(key, leftmost);
 }
 
 INDEX_TEMPLATE_ARGUMENTS
@@ -112,143 +93,157 @@ auto BPLUSTREE_TYPE::GetValue(const KeyType &key, std::vector<ValueType> *result
  */
 INDEX_TEMPLATE_ARGUMENTS
 auto BPLUSTREE_TYPE::Insert(const KeyType &key, const ValueType &value, Transaction *transaction) -> bool {
-  if (IsEmpty()) {
-    page_id_t page_id;
-    Page *page = buffer_pool_manager_->NewPage(&page_id);
-    if (page == nullptr) {
-      throw Exception(ExceptionType::OUT_OF_MEMORY, "B+ tree NewPage: buffer pool exhausted");
-    }
+  BPlusTreeLatchContext context(buffer_pool_manager_, &latch_state_, BPlusTreeOperation::INSERT, transaction);
+  if (root_page_id_ == INVALID_PAGE_ID) {
+    // Header acquisition precedes allocation/publication so allocation failure leaves an empty tree.
+    context.FetchPage(HEADER_PAGE_ID);
+    page_id_t id;
+    Page *page = context.NewPage(&id);
     auto *leaf = reinterpret_cast<LeafPage *>(page->GetData());
-    leaf->Init(page_id, INVALID_PAGE_ID, leaf_max_size_);
+    leaf->Init(id, INVALID_PAGE_ID, leaf_max_size_);
     leaf->Insert(key, value, comparator_);
-    root_page_id_ = page_id;
-    UpdateRootPageId(1);
-    buffer_pool_manager_->UnpinPage(page_id, true);
+    SetRootPageId(id, &context, 1);
     return true;
   }
 
-  Page *page = FindLeafPage(key);
-  if (page == nullptr) {
+  Page *left_page = FindLeafPage(key, &context);
+  auto *leaf = reinterpret_cast<LeafPage *>(left_page->GetData());
+  ValueType existing;
+  if (leaf->Lookup(key, &existing, comparator_)) {
     return false;
   }
-  auto *leaf = reinterpret_cast<LeafPage *>(page->GetData());
-
-  ValueType existing_value;
-  if (leaf->Lookup(key, &existing_value, comparator_)) {
-    buffer_pool_manager_->UnpinPage(leaf->GetPageId(), false);
-    return false;
-  }
-
-  if (leaf->GetSize() >= leaf->GetMaxSize()) {
-    page_id_t new_leaf_page_id;
-    Page *new_page = buffer_pool_manager_->NewPage(&new_leaf_page_id);
-    if (new_page == nullptr) {
-      buffer_pool_manager_->UnpinPage(leaf->GetPageId(), false);
-      throw Exception(ExceptionType::OUT_OF_MEMORY, "B+ tree split NewPage: buffer pool exhausted");
-    }
-    auto *new_leaf = reinterpret_cast<LeafPage *>(new_page->GetData());
-    new_leaf->Init(new_leaf_page_id, leaf->GetParentPageId(), leaf_max_size_);
-    leaf->MoveHalfTo(new_leaf, buffer_pool_manager_);
-    const KeyType middle_key = new_leaf->KeyAt(0);
-    if (comparator_(key, middle_key) < 0) {
-      leaf->Insert(key, value, comparator_);
-    } else {
-      new_leaf->Insert(key, value, comparator_);
-    }
-    page_id_t parent_page_id = leaf->GetParentPageId();
-    page_id_t leaf_page_id = leaf->GetPageId();
-    buffer_pool_manager_->UnpinPage(new_leaf_page_id, true);
-    buffer_pool_manager_->UnpinPage(leaf_page_id, true);
-    InsertIntoParent(parent_page_id, leaf_page_id, middle_key, new_leaf_page_id);
+  if (leaf->GetSize() < leaf->GetMaxSize()) {
+    leaf->Insert(key, value, comparator_);
+    context.MarkDirty(left_page);
     return true;
   }
 
-  leaf->Insert(key, value, comparator_);
-  buffer_pool_manager_->UnpinPage(leaf->GetPageId(), true);
-  return true;
-}
-
-INDEX_TEMPLATE_ARGUMENTS
-void BPLUSTREE_TYPE::InsertIntoParent(page_id_t parent_page_id, page_id_t old_page_id, const KeyType &key,
-                                      page_id_t new_page_id) {
-  if (parent_page_id == INVALID_PAGE_ID) {
-    page_id_t new_root_page_id;
-    Page *page = buffer_pool_manager_->NewPage(&new_root_page_id);
-    if (page == nullptr) {
-      throw Exception(ExceptionType::OUT_OF_MEMORY, "B+ tree root NewPage: buffer pool exhausted");
+  // Reserve the split chain before changing any existing record. Unsafe ancestors
+  // remain in the transaction's page set; the first non-full ancestor stops propagation.
+  int internal_splits = 0;
+  page_id_t ancestor = leaf->GetParentPageId();
+  while (ancestor != INVALID_PAGE_ID) {
+    auto *node = reinterpret_cast<InternalPage *>(context.FetchPage(ancestor)->GetData());
+    if (node->GetSize() < node->GetMaxSize()) {
+      break;
     }
-    auto *root = reinterpret_cast<InternalPage *>(page->GetData());
-    root->Init(new_root_page_id, INVALID_PAGE_ID, internal_max_size_);
-    root->PopulateNewRoot(old_page_id, key, new_page_id);
-    root_page_id_ = new_root_page_id;
-    buffer_pool_manager_->UnpinPage(new_root_page_id, true);
-    UpdateRootPageId(0);
-    SetChildParent(old_page_id, new_root_page_id);
-    SetChildParent(new_page_id, new_root_page_id);
-    return;
+    internal_splits++;
+    ancestor = node->GetParentPageId();
   }
-
-  Page *page = buffer_pool_manager_->FetchPage(parent_page_id);
-  if (page == nullptr) {
-    throw Exception(ExceptionType::OUT_OF_MEMORY, "B+ tree parent FetchPage: buffer pool exhausted");
+  const bool grows_root = ancestor == INVALID_PAGE_ID;
+  if (grows_root) {
+    context.FetchPage(HEADER_PAGE_ID);
   }
-  auto *parent = reinterpret_cast<InternalPage *>(page->GetData());
-  page_id_t grandparent_page_id = parent->GetParentPageId();
-
-  if (parent->GetSize() >= parent->GetMaxSize()) {
-    const int split_index = parent->GetSize() / 2;
-    const KeyType up_key = parent->KeyAt(split_index);
-
-    page_id_t new_internal_page_id;
-    Page *new_page = buffer_pool_manager_->NewPage(&new_internal_page_id);
-    if (new_page == nullptr) {
-      buffer_pool_manager_->UnpinPage(parent_page_id, false);
-      throw Exception(ExceptionType::OUT_OF_MEMORY, "B+ tree internal NewPage: buffer pool exhausted");
+  struct SplitReservation {
+    BPlusTreeLatchContext *context_;
+    std::vector<Page *> pages_;
+    bool published_{false};
+    ~SplitReservation() {
+      if (!published_) {
+        for (Page *page : pages_) {
+          context_->RetirePage(page);
+        }
+      }
     }
-    auto *new_internal = reinterpret_cast<InternalPage *>(new_page->GetData());
-    new_internal->Init(new_internal_page_id, grandparent_page_id, internal_max_size_);
-    // Repair child metadata after releasing both internal-page pins. With the
-    // header pinned, a three-frame pool has no frame left for children here.
-    parent->MoveHalfTo(new_internal, nullptr);
-
-    page_id_t target_page_id = parent_page_id;
-    if (new_internal->ValueIndex(old_page_id) >= 0) {
-      new_internal->InsertNodeAfter(old_page_id, key, new_page_id);
-      target_page_id = new_internal_page_id;
-    } else {
-      parent->InsertNodeAfter(old_page_id, key, new_page_id);
-    }
-
-    std::vector<page_id_t> moved_children;
-    for (int i = 0; i < new_internal->GetSize(); i++) {
-      moved_children.push_back(new_internal->ValueAt(i));
-    }
-    buffer_pool_manager_->UnpinPage(new_internal_page_id, true);
-    buffer_pool_manager_->UnpinPage(parent_page_id, true);
-
-    for (page_id_t child : moved_children) {
-      SetChildParent(child, new_internal_page_id);
-    }
-    if (target_page_id == parent_page_id) {
-      SetChildParent(new_page_id, parent_page_id);
-    }
-    InsertIntoParent(grandparent_page_id, parent_page_id, up_key, new_internal_page_id);
-    return;
+  } reservation{&context, {}};
+  for (int i = 0; i < 1 + internal_splits + static_cast<int>(grows_root); i++) {
+    page_id_t id;
+    reservation.pages_.push_back(context.NewPage(&id));
   }
+  reservation.published_ = true;
+  size_t next_reserved = 0;
+  Page *right_page = reservation.pages_[next_reserved++];
+  auto *right_leaf = reinterpret_cast<LeafPage *>(right_page->GetData());
+  right_leaf->Init(right_page->GetPageId(), leaf->GetParentPageId(), leaf_max_size_);
+  leaf->MoveHalfTo(right_leaf);
+  KeyType separator = right_leaf->KeyAt(0);
+  (comparator_(key, separator) < 0 ? leaf : right_leaf)->Insert(key, value, comparator_);
+  context.MarkDirty(left_page);
 
-  parent->InsertNodeAfter(old_page_id, key, new_page_id);
-  buffer_pool_manager_->UnpinPage(parent_page_id, true);
-  SetChildParent(new_page_id, parent_page_id);
-}
+  while (true) {
+    auto *left_node = reinterpret_cast<BPlusTreePage *>(left_page->GetData());
+    auto *right_node = reinterpret_cast<BPlusTreePage *>(right_page->GetData());
+    const page_id_t parent_id = left_node->GetParentPageId();
+    if (parent_id == INVALID_PAGE_ID) {
+      Page *root_page = reservation.pages_[next_reserved++];
+      auto *root = reinterpret_cast<InternalPage *>(root_page->GetData());
+      root->Init(root_page->GetPageId(), INVALID_PAGE_ID, internal_max_size_);
+      root->PopulateNewRoot(left_page->GetPageId(), separator, right_page->GetPageId());
+      left_node->SetParentPageId(root_page->GetPageId());
+      right_node->SetParentPageId(root_page->GetPageId());
+      context.MarkDirty(left_page);
+      context.MarkDirty(right_page);
+      SetRootPageId(root_page->GetPageId(), &context);
+      return true;
+    }
 
-INDEX_TEMPLATE_ARGUMENTS
-void BPLUSTREE_TYPE::SetChildParent(page_id_t child_page_id, page_id_t parent_page_id) {
-  Page *page = buffer_pool_manager_->FetchPage(child_page_id);
-  if (page == nullptr) {
-    throw Exception(ExceptionType::OUT_OF_MEMORY, "B+ tree parent repair FetchPage: buffer pool exhausted");
+    Page *parent_page = context.FetchPage(parent_id);
+    auto *parent = reinterpret_cast<InternalPage *>(parent_page->GetData());
+    if (parent->GetSize() < parent->GetMaxSize()) {
+      parent->InsertNodeAfter(left_page->GetPageId(), separator, right_page->GetPageId());
+      right_node->SetParentPageId(parent_id);
+      context.MarkDirty(parent_page);
+      context.MarkDirty(right_page);
+      return true;
+    }
+
+    // Merge the pending separator in temporary memory rather than overflowing a
+    // physical page. For max_size=3, four children split 2+2 instead of 1+3.
+    std::vector<std::pair<KeyType, page_id_t>> items;
+    for (int i = 0; i < parent->GetSize(); i++) {
+      items.emplace_back(parent->KeyAt(i), parent->ValueAt(i));
+      if (parent->ValueAt(i) == left_page->GetPageId()) {
+        items.emplace_back(separator, right_page->GetPageId());
+      }
+    }
+    BUSTUB_ASSERT(items.size() == static_cast<size_t>(parent->GetSize() + 1), "split child missing from parent");
+    const size_t middle = items.size() / 2;
+    const KeyType promoted = items[middle].first;
+    const page_id_t grandparent = parent->GetParentPageId();
+    Page *sibling_page = reservation.pages_[next_reserved++];
+    auto *sibling = reinterpret_cast<InternalPage *>(sibling_page->GetData());
+    parent->Init(parent_id, grandparent, internal_max_size_);
+    sibling->Init(sibling_page->GetPageId(), grandparent, internal_max_size_);
+    parent->PopulateNewRoot(items[0].second, items[1].first, items[1].second);
+    for (size_t i = 2; i < middle; i++) {
+      parent->InsertNodeAfter(items[i - 1].second, items[i].first, items[i].second);
+    }
+    parent->SetSize(static_cast<int>(middle));
+    sibling->PopulateNewRoot(items[middle].second, items[middle + 1].first, items[middle + 1].second);
+    for (size_t i = middle + 2; i < items.size(); i++) {
+      sibling->InsertNodeAfter(items[i - 1].second, items[i].first, items[i].second);
+    }
+    context.MarkDirty(parent_page);
+    const page_id_t left_id = left_page->GetPageId();
+    const page_id_t right_id = right_page->GetPageId();
+    for (size_t i = 0; i < items.size(); i++) {
+      const page_id_t destination = i < middle ? parent_id : sibling_page->GetPageId();
+      if (items[i].second == left_id) {
+        left_node->SetParentPageId(destination);
+      } else if (items[i].second == right_id) {
+        right_node->SetParentPageId(destination);
+      }
+    }
+    context.MarkDirty(left_page);
+    context.MarkDirty(right_page);
+    // The parent pair remains locked until its separator has been published in
+    // the next ancestor. Completed children can now release their pins.
+    context.ReleasePage(left_page);
+    context.ReleasePage(right_page);
+    for (size_t i = middle; i < items.size(); i++) {
+      const page_id_t child_id = items[i].second;
+      if (child_id == left_id || child_id == right_id) {
+        continue;
+      }
+      Page *child = context.FetchPage(child_id);
+      reinterpret_cast<BPlusTreePage *>(child->GetData())->SetParentPageId(sibling_page->GetPageId());
+      context.MarkDirty(child);
+      context.ReleasePage(child);
+    }
+    left_page = parent_page;
+    right_page = sibling_page;
+    separator = promoted;
   }
-  reinterpret_cast<BPlusTreePage *>(page->GetData())->SetParentPageId(parent_page_id);
-  buffer_pool_manager_->UnpinPage(child_page_id, true);
 }
 
 /*****************************************************************************
@@ -274,50 +269,31 @@ void BPLUSTREE_TYPE::Remove(const KeyType &key, Transaction *transaction) {}
  */
 INDEX_TEMPLATE_ARGUMENTS
 auto BPLUSTREE_TYPE::Begin() -> INDEXITERATOR_TYPE {
-  Page *page = FindLeafPage(KeyType{}, true);
-  while (page != nullptr) {
-    auto *leaf = reinterpret_cast<LeafPage *>(page->GetData());
-    if (leaf->GetSize() != 0) {
-      return INDEXITERATOR_TYPE(buffer_pool_manager_, page, 0);
-    }
-    const page_id_t next = leaf->GetNextPageId();
-    buffer_pool_manager_->UnpinPage(page->GetPageId(), false);
-    if (next == INVALID_PAGE_ID) {
-      return INDEXITERATOR_TYPE();
-    }
-    page = buffer_pool_manager_->FetchPage(next);
-    if (page == nullptr) {
-      throw Exception(ExceptionType::OUT_OF_MEMORY, "B+ tree scan FetchPage: buffer pool exhausted");
-    }
+  Page *page = FindLeafPageRead(KeyType{}, true);
+  if (page == nullptr) {
+    return INDEXITERATOR_TYPE();
   }
-  return INDEXITERATOR_TYPE();
+  auto *leaf = reinterpret_cast<LeafPage *>(page->GetData());
+  INDEXITERATOR_TYPE iterator(buffer_pool_manager_, page, 0, true);
+  if (leaf->GetSize() == 0) {
+    ++iterator;
+  }
+  return iterator;
 }
 
-/*
- * Input parameter is low key, find the leaf page that contains the input key
- * first, then construct index iterator
- * @return : index iterator
- */
 INDEX_TEMPLATE_ARGUMENTS
 auto BPLUSTREE_TYPE::Begin(const KeyType &key) -> INDEXITERATOR_TYPE {
-  Page *page = FindLeafPage(key);
-  while (page != nullptr) {
-    auto *leaf = reinterpret_cast<LeafPage *>(page->GetData());
-    const int index = leaf->KeyIndex(key, comparator_);
-    if (index < leaf->GetSize()) {
-      return INDEXITERATOR_TYPE(buffer_pool_manager_, page, index);
-    }
-    const page_id_t next = leaf->GetNextPageId();
-    buffer_pool_manager_->UnpinPage(page->GetPageId(), false);
-    if (next == INVALID_PAGE_ID) {
-      return INDEXITERATOR_TYPE();
-    }
-    page = buffer_pool_manager_->FetchPage(next);
-    if (page == nullptr) {
-      throw Exception(ExceptionType::OUT_OF_MEMORY, "B+ tree scan FetchPage: buffer pool exhausted");
-    }
+  Page *page = FindLeafPageRead(key);
+  if (page == nullptr) {
+    return INDEXITERATOR_TYPE();
   }
-  return INDEXITERATOR_TYPE();
+  auto *leaf = reinterpret_cast<LeafPage *>(page->GetData());
+  const int index = leaf->KeyIndex(key, comparator_);
+  INDEXITERATOR_TYPE iterator(buffer_pool_manager_, page, index, true);
+  if (index >= leaf->GetSize()) {
+    ++iterator;
+  }
+  return iterator;
 }
 
 /*
@@ -345,8 +321,13 @@ auto BPLUSTREE_TYPE::GetRootPageId() -> page_id_t {
 INDEX_TEMPLATE_ARGUMENTS
 void BPLUSTREE_TYPE::SetRootPageId(page_id_t page_id, BPlusTreeLatchContext *context, int insert_record) {
   BUSTUB_ASSERT(context->HoldsRootWrite(), "changing root requires the root entrance write latch");
+  Page *page = context->FetchPage(HEADER_PAGE_ID);
+  auto *header = reinterpret_cast<HeaderPage *>(page->GetData());
+  const bool updated =
+      insert_record != 0 ? header->InsertRecord(index_name_, page_id) : header->UpdateRecord(index_name_, page_id);
+  BUSTUB_ASSERT(updated, "header root record must exist exactly once");
+  context->MarkDirty(page);
   root_page_id_ = page_id;
-  UpdateRootPageId(insert_record);
 }
 
 /*****************************************************************************
