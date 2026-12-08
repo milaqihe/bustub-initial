@@ -22,10 +22,8 @@ BPLUSTREE_TYPE::BPlusTree(std::string name, BufferPoolManager *buffer_pool_manag
  */
 INDEX_TEMPLATE_ARGUMENTS
 auto BPLUSTREE_TYPE::IsEmpty() const -> bool {
-  latch_state_.root_latch_.RLock();
-  const bool empty = root_page_id_ == INVALID_PAGE_ID;
-  latch_state_.root_latch_.RUnlock();
-  return empty;
+  BPlusTreeLatchContext context(buffer_pool_manager_, &latch_state_, BPlusTreeOperation::SEARCH);
+  return root_page_id_ == INVALID_PAGE_ID;
 }
 
 INDEX_TEMPLATE_ARGUMENTS
@@ -312,10 +310,8 @@ auto BPLUSTREE_TYPE::End() -> INDEXITERATOR_TYPE {
  */
 INDEX_TEMPLATE_ARGUMENTS
 auto BPLUSTREE_TYPE::GetRootPageId() -> page_id_t {
-  latch_state_.root_latch_.RLock();
-  const page_id_t root = root_page_id_;
-  latch_state_.root_latch_.RUnlock();
-  return root;
+  BPlusTreeLatchContext context(buffer_pool_manager_, &latch_state_, BPlusTreeOperation::SEARCH);
+  return root_page_id_;
 }
 
 INDEX_TEMPLATE_ARGUMENTS

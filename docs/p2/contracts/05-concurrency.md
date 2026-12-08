@@ -60,6 +60,7 @@ BPlusTreeLatchContext context(buffer_pool_manager_, &latch_state_, operation, tr
 - 当前叶子的读锁覆盖解引用、读取 next 到离开该页。
 - 跨页 Fetch 下一页后 TryRLatch；成功才释放旧页。失败则释放两页资源、迭代器转为空状态，并抛出 ScanConflictException，由调用方明确重启扫描，不能将冲突当成正常结束。
 - 析构、移动赋值覆盖旧对象、进入 End 均先 RUnlatch，再 Unpin。
+- 当前线程已有页读锁（例如一个活动迭代器）时，新的读取使用根入口／下行页 no-wait；冲突时释放已有迭代器再重试，不能带着叶子锁等待祖先。写入前先释放本线程已有迭代器；迭代器的持锁使用与销毁在同一线程进行。
 - 扫描没有事务快照保证；并发插入时允许观察新记录，但完成的一次扫描应保持有序、无重复、既有稳定键不缺失。
 
 ## 成员三交接与剩余验收

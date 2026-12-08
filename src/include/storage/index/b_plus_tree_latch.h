@@ -16,6 +16,12 @@
 
 namespace bustub {
 
+/** A scan releases its page and aborts on a horizontal latch conflict; callers may restart. */
+class ScanConflictException : public Exception {
+ public:
+  ScanConflictException() : Exception(ExceptionType::EXECUTION, "B+ tree scan latch conflict: restart scan") {}
+};
+
 enum class BPlusTreeOperation { SEARCH, INSERT, DELETE };
 
 /** Per-tree root entrance and reclamation state. This is not a whole-operation tree latch. */
@@ -52,11 +58,24 @@ class BPlusTreeLatchContext {
  public:
   BPlusTreeLatchContext(BufferPoolManager *bpm, BPlusTreeLatchState *state, BPlusTreeOperation operation,
                         Transaction *transaction = nullptr)
-      : bpm_(bpm), state_(state), operation_(operation), transaction_(transaction == nullptr ? &local_ : transaction) {
+      : bpm_(bpm),
+        state_(state),
+        operation_(operation),
+        transaction_(transaction == nullptr ? &local_ : transaction),
+        nested_read_(IsRead() && Page::HasThreadReadLatch()) {
     BUSTUB_ASSERT(transaction_->GetPageSet()->empty(), "tree operation already owns pages");
     if (IsRead()) {
-      state_->root_latch_.RLock();
+      if (nested_read_) {
+        if (!state_->root_latch_.TryRLock()) {
+          throw ScanConflictException();
+        }
+      } else {
+        state_->root_latch_.RLock();
+      }
     } else {
+      if (Page::HasThreadReadLatch()) {
+        throw ScanConflictException();
+      }
       state_->root_latch_.WLock();
     }
   }
@@ -192,10 +211,13 @@ class BPlusTreeLatchContext {
     if (page == nullptr) {
       throw Exception(ExceptionType::OUT_OF_MEMORY, "B+ tree FetchPage: buffer pool exhausted");
     }
-    if (try_only) {
+    if (try_only || nested_read_) {
       const bool acquired = IsRead() ? page->TryRLatch() : page->TryWLatch();
       if (!acquired) {
         bpm_->UnpinPage(page_id, false);
+        if (nested_read_) {
+          throw ScanConflictException();
+        }
         return nullptr;
       }
     } else if (IsRead()) {
@@ -227,6 +249,7 @@ class BPlusTreeLatchContext {
   Transaction local_{0};
   Transaction *transaction_;
   bool root_held_{true};
+  bool nested_read_;
   std::unordered_set<page_id_t> dirty_;
 };
 

@@ -18,15 +18,10 @@
 
 #include "buffer/buffer_pool_manager.h"
 #include "common/exception.h"
+#include "storage/index/b_plus_tree_latch.h"
 #include "storage/page/b_plus_tree_leaf_page.h"
 
 namespace bustub {
-
-/** A scan releases its page and aborts on a horizontal latch conflict; callers may restart. */
-class ScanConflictException : public Exception {
- public:
-  ScanConflictException() : Exception(ExceptionType::EXECUTION, "B+ tree scan latch conflict: restart scan") {}
-};
 
 #define INDEXITERATOR_TYPE IndexIterator<KeyType, ValueType, KeyComparator>
 

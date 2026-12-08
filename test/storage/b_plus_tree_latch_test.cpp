@@ -378,4 +378,33 @@ TEST_F(BPlusTreeConcurrencyTest, ParallelReadersAndLeafWriters) {
   EXPECT_TRUE(AllUnpinned());
 }
 
+TEST_F(BPlusTreeConcurrencyTest, NestedReadsDoNotWaitForRootWhileHoldingIteratorLeaf) {
+  BuildTree();
+  {
+    auto iterator = tree_.Begin();
+    ASSERT_FALSE(iterator.IsEnd());
+    std::promise<void> held;
+    std::promise<void> release;
+    auto can_release = release.get_future();
+    std::thread root_writer([&] {
+      State()->root_latch_.WLock();
+      held.set_value();
+      can_release.wait();
+      State()->root_latch_.WUnlock();
+    });
+    held.get_future().wait();
+    EXPECT_THROW(tree_.Begin(KeyOf(60)), ScanConflictException);
+    std::vector<RID> values;
+    EXPECT_THROW(tree_.GetValue(KeyOf(60), &values), ScanConflictException);
+    EXPECT_THROW(tree_.IsEmpty(), ScanConflictException);
+    EXPECT_THROW(tree_.GetRootPageId(), ScanConflictException);
+    EXPECT_THROW(tree_.Insert(KeyOf(15), RID(15)), ScanConflictException);
+    EXPECT_EQ((*iterator).first.ToString(), 10);
+    release.set_value();
+    root_writer.join();
+  }
+  EXPECT_FALSE(Page::HasThreadReadLatch());
+  EXPECT_TRUE(AllUnpinned());
+}
+
 }  // namespace bustub

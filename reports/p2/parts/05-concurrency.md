@@ -100,13 +100,16 @@ TSAN_OPTIONS=halt_on_error=1 ./build/p2-tsan/test/b_plus_tree_latch_test --gtest
 | --- | --- | --- |
 | 课程原并发插入 2 项 × 20 轮 | 40 次通过 | 40 次通过 |
 | 独立并发集成／资源 6 项 × 20 轮 | 120 次通过 | 120 次通过 |
-| 锁基础 11 项 × 20 轮 | 220 次通过 | 220 次通过 |
+| 锁基础 12 项 × 20 轮 | 240 次通过 | 240 次通过 |
 | 迭代器（不依赖删除）9 项 | 通过 | 通过 |
 | 普通插入 4 项 | 通过 | 未另行重复 |
 | 分裂布局／小容量边界／90 组矩阵 3 项 | 通过 | 未另行重复 |
 | P1 回归 48 项 | 通过 | 未另行重复 |
 
-因此每种 sanitizer 的三组并发重复测试合计 380 次。删除、合并、删除混合、删除后扫描和 contention 尚待成员三实现；#8 保持 Draft，不标记整个任务五验收完成。远端 Linux Clang 14 结果以本次提交 Actions 为准。
+因此每种 sanitizer 的三组并发重复测试合计 400 次。删除、合并、删除混合、删除后扫描和 contention 尚待成员三实现；#8 保持 Draft，不标记整个任务五验收完成。远端 Linux Clang 14 结果以本次提交 Actions 为准。
 
 
 Linux Clang 14 首轮 TSan 在“新页发布前先持 header 再阻塞获取根页锁、以后持根页再获取 header”处报告 lock-order-inversion。NewPage 返回的页尚未发布且由当前线程独占，因此改为 TryWLatch 并断言必须成功，明确该路径不应等待其他持锁者；保留 TSan 死锁检测和 halt_on_error，未添加 suppression。实际重跑结果见本修正提交的 Actions。
+
+
+Linux 第二轮 TSan 发现活动迭代器持有叶子读锁时再次 Begin 会形成“根入口→叶子、叶子→根入口”的重入锁序环。Page 记录当前线程持有的页读锁数量；嵌套读取的根入口与下行页均改为 no-wait，冲突抛出 ScanConflictException，调用方释放已有迭代器后重试。持有页读锁时禁止直接进入写操作，避免自升级等待。新增 NestedReadsDoNotWaitForRootWhileHoldingIteratorLeaf，验证第二个 Begin、点查、根号／空树查询及写入都不会阻塞在忙碌的根入口，旧迭代器仍可用，最终 pin 与线程读锁计数归零。锁基础增至 12 项，因此每种 sanitizer 的三组重复测试合计 400 次。未关闭 TSan 死锁检查。
