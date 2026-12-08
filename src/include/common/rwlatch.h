@@ -15,6 +15,7 @@
 #include <pthread.h>
 
 #include <cerrno>
+#include <mutex>  // NOLINT
 #include <system_error>
 
 #include "common/macros.h"
