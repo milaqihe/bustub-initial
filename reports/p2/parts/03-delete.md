@@ -99,3 +99,6 @@ PR 最初的整文件版本基于旧树实现。集成时保留现有查询、�
 
 
 Linux 首轮完整 TSan 在连续销毁／创建测试树时报告锁序环：前一棵树根入口、回收锁与后一棵树缓冲池互斥锁复用了相邻栈地址。`ReaderWriterLatch` 改用显式 pthread_rwlock_init/destroy 生命周期，保持原读／写和 try 接口；没有关闭死锁检测或屏蔽报告。该修正仍由完整 ASan/TSan 重复 CI 验证。
+
+
+随后“删空重插”回归暴露同一 buffer frame 先后承载不同层级节点时仍沿用旧页锁生命周期。Page::ResetMemory 现在在 BufferPoolManager 独占未 pin 帧时重新初始化原生读写锁，使锁生命周期随逻辑页重分配；始终先解锁再 Unpin，未修改 P1 的替换或映射算法。完整 P1 与并发回归再次执行。

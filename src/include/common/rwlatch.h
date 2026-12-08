@@ -33,6 +33,12 @@ class ReaderWriterLatch {
   }
   DISALLOW_COPY_AND_MOVE(ReaderWriterLatch);
 
+  /** Only the exclusive owner may reset an unlocked latch for a new logical page. */
+  void Reset() {
+    Check(pthread_rwlock_destroy(&mutex_));
+    Check(pthread_rwlock_init(&mutex_, nullptr));
+  }
+
   void WLock() { Check(pthread_rwlock_wrlock(&mutex_)); }
   auto TryWLock() -> bool { return Try(pthread_rwlock_trywrlock(&mutex_)); }
   void WUnlock() { Check(pthread_rwlock_unlock(&mutex_)); }

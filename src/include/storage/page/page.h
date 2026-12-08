@@ -99,7 +99,13 @@ class Page {
   inline static thread_local int thread_read_latches_{0};
 
   /** Zeroes out the data that is held within the page. */
-  inline void ResetMemory() { memset(data_, OFFSET_PAGE_START, BUSTUB_PAGE_SIZE); }
+  inline void ResetMemory() {
+    // BufferPoolManager owns an unpinned frame exclusively at reassignment.
+    // Its new page must not inherit the retired page's native latch lifetime.
+    BUSTUB_ASSERT(pin_count_ == 0, "cannot reset a pinned frame");
+    rwlatch_.Reset();
+    memset(data_, OFFSET_PAGE_START, BUSTUB_PAGE_SIZE);
+  }
 
   /** The actual data that is stored within a page. */
   char data_[BUSTUB_PAGE_SIZE]{};
