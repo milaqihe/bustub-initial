@@ -29,14 +29,16 @@ cmake --build build/p2-asan --target b_plus_tree_insert_test b_plus_tree_delete_
 
 | 目标 | 当前源码中的用例 | 对应阶段 |
 | --- | --- | --- |
-| `b_plus_tree_insert_test` | InsertTest1、InsertTest2、ScaleTestC1，3 项 | 查询、插入和规模测试；部分用例同时使用 Begin/End，需要迭代器联调 |
+| `b_plus_tree_insert_test` | InsertTest1、InsertTest2、ScaleTestC1、内部根分裂回归，4 项 | 查询、插入和规模测试；部分用例同时使用 Begin/End，需要迭代器联调 |
 | `b_plus_tree_delete_test` | DISABLED_DeleteTest1 / 2，2 项 | 默认禁用，验收时必须用上面的 `--gtest_also_run_disabled_tests` 显式运行，不能把 0 项运行算通过 |
-| `b_plus_tree_concurrent_test` | 插入 2、删除 2、混合 1，共 5 项 | 完整单线程树与并发改造接入后运行 |
+| `b_plus_tree_concurrent_test` | 插入 2、删除 2、混合 1，共 5 项 | 当前已接入，ASan/TSan 重复运行全部 5 项 |
+| `b_plus_tree_delete_integration_test` | 独立删除集成 7 项 | 小容量／顺序矩阵、根与 header、随机 set 对照、并发删插／扫描；ASan/TSan 各 20 轮 |
+| `p2_quality_iterator_test` | 10 项 | 包含删除后叶链验证，全部运行 |
 | `b_plus_tree_contention_test` | contention benchmark；另有默认禁用的 benchmark2 | 5 号单独测锁竞争；该目标主要计时，正确性仍由功能测试与独立断言验证 |
 
 教程写到的 `b_plus_tree_sequential_scale_test` 在本仓库没有单独源码，规模测试是上表中的 `ScaleTestC1`，不要直接照抄不存在的目标。
 
-当前 P2 是待实现骨架。先构建、再运行本人负责目标，PR 写出实际通过/失败/未具备依赖的情况。每个模块先做小页面容量测试，使分裂、借元素、合并和根变化可以在少量操作内出现。
+当前 project2 已集成页面、查询、插入、删除、迭代器和并发控制。先构建、再运行本人负责目标，PR 写出实际通过/失败/未具备依赖的情况。每个模块先做小页面容量测试，使分裂、借元素、合并和根变化可以在少量操作内出现。
 
 ## 并发、重复运行与工具
 
@@ -57,7 +59,7 @@ printer 可以输出 dot 树图；2/3/4 号据此提供插入、删除、扫描�
 
 ## 公共检查与 P1 回归
 
-当前已有 `check-clang-tidy-p2`、`submit-p2`，尚未建立 P2 专用 `check-p2` 和 CI。1 号负责添加统一入口、P2 标签、独立测试发现与超时，并把 CI 接到 `project2` / `p2/**`。现有 P1 工作流仅监听 main、team 分支和目标为 main 的 PR，不会自动替代 P2 验收。
+当前已有 `check-clang-tidy-p2`、`submit-p2`，尚未建立统一 `check-p2`。已配置 `p2-baseline.yml` 和 `p2-concurrency.yml`，监听 project2 推送和以它为目标的 PR；后者运行完整并发／删除 ASan、TSan 重复回归。1 号继续维护统一入口、标签、测试发现和超时。现有 P1 工作流仅监听 main、team 分支和目标为 main 的 PR，不会自动替代 P2 验收。
 
 P2 最终集成时同时保留 P1 回归：
 

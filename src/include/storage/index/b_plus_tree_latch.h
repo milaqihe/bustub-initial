@@ -179,6 +179,18 @@ class BPlusTreeLatchContext {
     bpm_->UnpinPage(id, dirty_.erase(id) != 0);
   }
 
+  /** A prepared deletion child is safe; keep only it, preserving root publication if needed. */
+  void KeepOnly(Page *keep, bool keep_root = false) {
+    auto pages = transaction_->GetPageSet();
+    BUSTUB_ASSERT(std::find(pages->begin(), pages->end(), keep) != pages->end(), "context must own the child");
+    while (pages->size() > 1) {
+      ReleasePage(pages->front() == keep ? pages->back() : pages->front());
+    }
+    if (!keep_root && IsSafe(reinterpret_cast<BPlusTreePage *>(keep->GetData()), operation_)) {
+      ReleaseRoot();
+    }
+  }
+
   /** Transfer the final read-latched leaf and its pin to GetValue or the iterator. */
   auto TakeLeaf() -> Page * {
     auto pages = transaction_->GetPageSet();

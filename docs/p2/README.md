@@ -10,7 +10,7 @@
 | --- | --- | --- | --- |
 | 1 | 吴佳忆 / `wjy676` | 三类页面、公共接口、构建与集成 | [`p2/01-pages`](https://github.com/milaqihe/bustub-initial/tree/p2/01-pages) · [指南](tasks/01-pages.md) |
 | 2 | 梁怡莲 / `yawyhdhdn` | 查询、插入与分裂 | [`p2/02-search-insert`](https://github.com/milaqihe/bustub-initial/tree/p2/02-search-insert) · [指南](tasks/02-search-insert.md) |
-| 3 | 肖子瑞 / `xxz00z` | 删除与再平衡 | [`p2/03-delete`](https://github.com/milaqihe/bustub-initial/tree/p2/03-delete) · [指南](tasks/03-delete.md) |
+| 3 | 肖子瑞 / `xxz00z` | 删除与再平衡 | [`p2/03-delete-web`](https://github.com/milaqihe/bustub-initial/tree/p2/03-delete-web) · [指南](tasks/03-delete.md) |
 | 4 | 吴雅卓 / `WUCROW2006` | 迭代器、独立验收及报告汇总 | [`p2/04-iterator-quality`](https://github.com/milaqihe/bustub-initial/tree/p2/04-iterator-quality) · [指南](tasks/04-iterator-quality.md) |
 | 5 | 何佳绮 / `milaqihe` | 并发查询、插入、删除与锁管理 | [`p2/05-concurrency`](https://github.com/milaqihe/bustub-initial/tree/p2/05-concurrency) · [指南](tasks/05-concurrency.md) |
 
@@ -19,9 +19,9 @@
 ## 当前交接状态（2026-12-08）
 
 - #7 页面、#9 查询／插入、#6 迭代器和 #8 并发查询／插入／扫描已统一到 project2。
-- 3 号现在同步 origin/project2，使用已提供的 DELETE context 完成删除；5 号后续继续审阅及并发删除联调。
+- 3 号删除 PR #10 已完成并发集成并合入 project2；所有成员同步最新公共分支。
 - FindLeafPage 当前返回读锁＋pin；修改用类内带 context 的重载；先解锁再 Unpin。
-- 4 号继续独立测试、截图和报告汇总；删除后扫描的原断言保留到 3 号实现后验证。
+- 4 号继续完整独立测试、截图和报告汇总；删除后扫描已纳入公共 CI。
 - 当前交付与剩余任务详见仓库首页和 INTERFACES。
 
 ## 实际代码范围
@@ -41,9 +41,9 @@
 ## 开发与合并顺序
 
 1. **先定接口。** 1、2、3 号约定页面容量、size 含义、定位与搬移方法；2、4、5 号约定公共找叶子页方法及返回的页面资源归属。1 号先交付页面基础的小 PR。
-2. **删除继续开发。** 2 号的查询和插入已合入，3 号使用现有 DELETE context 实现删除、借元素／合并和根收缩，先完成基础正确性测试。
+2. **删除已集成。** #10 提交借元素／合并和根收缩，5 号以 DELETE context 完成并发集成和独立 set 回归。
 3. **迭代器与测试提前开工。** 4 号先实现比较、结束态和测试方案；插入能建立叶子链后联调跨页遍历，删除接入后验证合并后的扫描。
-4. **并发按阶段集成。** 5 号已交付查询、插入、扫描及事务页集合框架；3 号提交删除后，5 号继续审阅和完成并发删除、混合与 TSan 验收。
+4. **并发统一验收。** 5 号已补齐删除与混合操作，公共 CI 同时运行 ASan/TSan 和重复测试。
 5. **验收与交付。** 完整 P2 测试、独立边界、ASan/TSan 和 P1 回归通过后，汇总说明与运行截图，组长审阅后再创建 `project2 → main` 的最终 PR。
 
 ## 协作规则
@@ -66,8 +66,8 @@
 | --- | --- | --- |
 | 1 吴佳忆 | 页面模块 #7 已合入 | 补充本人模块报告，配合页面接口及构建维护 |
 | 2 梁怡莲 | 查询／插入／分裂 #9 已合入 | 配合后续联调与模块报告 |
-| 3 肖子瑞 | 远端仍为初始分工提交，暂无实现 PR | 同步 project2，完成 Remove、借元素／合并、根收缩及测试 |
-| 4 吴雅卓 | #6 已提交迭代器实现，已审阅合入 project2，并修复测试 header 初始化 | 继续独立验收、报告与截图汇总；删除后扫描待 3 号接入 |
-| 5 何佳绮 | 审阅并集成 #6，#8 继续并发改造 | 并发查询、插入和扫描 #8 已合入并通过重复测试；删除并发依赖 3 号 |
+| 3 肖子瑞 | #10 删除与再平衡已合入 | 配合独立验收与报告完善 |
+| 4 吴雅卓 | #6 已提交迭代器实现，已审阅合入 project2，并修复测试 header 初始化 | 继续完整独立验收、报告与截图汇总 |
+| 5 何佳绮 | 审阅并集成 #6/#8/#10，补齐并发删除 | 维护集成回归，审阅最终验收与交付 |
 
-当前迭代器可运行的 9 项用例已通过；第 10 项 DeleteKeepsLeafChainIntact 仍保留原断言，待成员三 Remove 实现后纳入完整验收。公共 CI 明确列出本阶段执行范围，不将缺失的删除测试算为通过。
+完整迭代器 10 项已通过，包含 DeleteKeepsLeafChainIntact 原断言；原并发 5 项和新增删除集成 7 项均纳入 ASan/TSan 重复 CI。

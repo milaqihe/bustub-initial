@@ -1,24 +1,14 @@
 # 任务 3：删除与再平衡
 
-负责人：**肖子瑞**；GitHub：`xxz00z`。开发分支：`p2/03-delete`，PR 目标：`project2`。
+负责人：**肖子瑞**；GitHub：`xxz00z`。开发分支：`p2/03-delete-web`，PR 目标：`project2`。
 
-你负责 Remove、兄弟借元素、节点合并、根收缩和空树处理。当前页面、定位与锁 context 已提供，你按 DELETE context 入口完成删除算法和基础测试，5 号负责随后审阅及并发联调。
+你负责 Remove、兄弟借元素、节点合并、根收缩和空树处理。删除和并发联调现已完成，后续配合独立验收及报告完善。
 
-## 2026-12-08 当前基线交接
+## 2026-12-08 已合入状态
 
-页面、查询／插入、迭代器及并发锁 context 均已进入 project2。先在本人的 p2/03-delete 分支保存工作，再 `git fetch origin`、`git merge origin/project2`；无需等待其他模块。
+实际提交为 [PR #10](https://github.com/milaqihe/bustub-initial/pull/10)，来源分支 `p2/03-delete-web`，目标 `project2`。组长保留现有并发查询、插入与迭代器，把删除规则接入 DELETE context，并补齐 7 项独立删除集成回归。所有成员先同步最新 project2 再继续工作。
 
-公共 FindLeafPage 当前返回读锁＋pin，不能直接用于修改。Remove 类内入口使用：
-
-```cpp
-BPlusTreeLatchContext context(buffer_pool_manager_, &latch_state_,
-                             BPlusTreeOperation::DELETE, transaction);
-Page *page = FindLeafPage(key, &context);
-```
-
-借元素、合并、根收缩的算法仍由你完成。父页通过 context.FetchPage 复用，兄弟页 TryFetchPage，在修改前取齐兄弟锁；失败退出作用域后从根重试。修改页 MarkDirty，移除引用后 RetirePage，根号通过 SetRootPageId 更新。context 负责先解锁再 Unpin。完整约定见 [接口交接](../INTERFACES.md) 和 [锁约定](../contracts/05-concurrency.md)。
-
-PR 目标保持 project2，提交本人实现、基础测试和模块说明。成员五随后审阅并继续并发删除／混合验收，成员四重跑删除后扫描。
+当前实现下行前为最小占用孩子借位或合并，兄弟页 no-wait，准备后释放祖先；移动孩子修复父指针，叶子合并修复 next 链，去除引用后回收。根变化保持入口锁，header 最后更新。详见 [接口交接](../INTERFACES.md) 与 [本人模块说明](../../../reports/p2/parts/03-delete.md)。
 
 ## 你改哪些地方
 
@@ -40,7 +30,7 @@ PR 目标保持 project2，提交本人实现、基础测试和模块说明。�
 
 ## 和谁交接
 
-和 1 号确定页内删除、首尾搬移和 size 规则；复用 2 号的定位与根更新约定；和 4 号验证合并后的扫描。单线程齐备后，5 号接入兄弟锁和事务待删除页集合。
+和 1 号确定页内删除、首尾搬移和 size 规则；复用 2 号的定位与根更新约定；和 4 号验证合并后的扫描。5 号已接入兄弟锁和事务待删除页集合。
 
 ## 测试与验证
 
@@ -59,7 +49,7 @@ cmake --build build/p2-asan --target b_plus_tree_delete_test -j 4
 
 ```bash
 git fetch origin
-git switch --track origin/p2/03-delete
+git switch --track origin/p2/03-delete-web
 ```
 
 提交本人已完成的小改动，只暂存以下路径中本次实际修改的文件；新增用例或其他协商后的文件再逐项添加：
@@ -76,7 +66,7 @@ git merge origin/project2
 git push
 ```
 
-打开[创建本任务 PR](https://github.com/milaqihe/bustub-initial/compare/project2...p2/03-delete?expand=1)，确认 base 为 project2。后续原分支 commit / push 会更新同一个 PR。模块报告写本人 parts 文件，4 号最后统一汇总。
+打开[创建本任务 PR](https://github.com/milaqihe/bustub-initial/compare/project2...p2/03-delete-web?expand=1)，确认 base 为 project2。后续原分支 commit / push 会更新同一个 PR。模块报告写本人 parts 文件，4 号最后统一汇总。
 
 ## 完成标准
 
