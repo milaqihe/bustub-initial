@@ -17,6 +17,8 @@
 #include <utility>
 
 #include "buffer/buffer_pool_manager.h"
+#include "common/exception.h"
+#include "storage/index/b_plus_tree_latch.h"
 #include "storage/page/b_plus_tree_leaf_page.h"
 
 namespace bustub {
@@ -29,7 +31,7 @@ class IndexIterator {
 
  public:
   IndexIterator();
-  IndexIterator(BufferPoolManager *buffer_pool_manager, Page *page, int index);
+  IndexIterator(BufferPoolManager *buffer_pool_manager, Page *page, int index, bool read_latched = false);
   ~IndexIterator();  // NOLINT
 
   IndexIterator(const IndexIterator &other) = delete;
@@ -48,9 +50,12 @@ class IndexIterator {
   auto operator!=(const IndexIterator &itr) const -> bool;
 
  private:
+  void Release();
+
   BufferPoolManager *buffer_pool_manager_{nullptr};
   Page *page_{nullptr};
   int index_{0};
+  bool read_latched_{false};
 };
 
 }  // namespace bustub

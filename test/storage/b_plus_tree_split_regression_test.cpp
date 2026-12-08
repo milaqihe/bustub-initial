@@ -116,13 +116,17 @@ void CheckInsertion(int pool_size, int leaf_size, int internal_size, int order, 
 }
 }  // namespace
 
-TEST(BPlusTreeSplitRegressionTest, ThreeFramePoolPreservesMovedParents) { CheckInsertion(3, 3, 3, 0, 30); }
+// Concurrent crabbing retains unsafe ancestors and reserves the split chain.
+// Three-frame exhaustion is covered separately, including preservation of accepted keys.
+TEST(BPlusTreeSplitRegressionTest, RetainedWritePathPreservesMovedParents) { CheckInsertion(64, 3, 3, 0, 30); }
+
+TEST(BPlusTreeSplitRegressionTest, TwoChildInternalCapacityPreservesRouting) { CheckInsertion(64, 3, 2, 0, 10); }
 
 TEST(BPlusTreeSplitRegressionTest, CapacityAndInsertionOrderMatrix) {
   for (int leaf = 2; leaf <= 7; leaf++) {
     for (int internal = 3; internal <= 7; internal++) {
       for (int order = 0; order < 3; order++) {
-        CheckInsertion(5, leaf, internal, order, 60);
+        CheckInsertion(64, leaf, internal, order, 60);
         if (::testing::Test::HasFatalFailure()) {
           return;
         }

@@ -28,37 +28,42 @@ INDEX_TEMPLATE_ARGUMENTS
 INDEXITERATOR_TYPE::IndexIterator() = default;
 
 INDEX_TEMPLATE_ARGUMENTS
-INDEXITERATOR_TYPE::IndexIterator(BufferPoolManager *buffer_pool_manager, Page *page, int index)
-    : buffer_pool_manager_(buffer_pool_manager), page_(page), index_(index) {}
+INDEXITERATOR_TYPE::IndexIterator(BufferPoolManager *buffer_pool_manager, Page *page, int index, bool read_latched)
+    : buffer_pool_manager_(buffer_pool_manager), page_(page), index_(index), read_latched_(read_latched) {}
 
 INDEX_TEMPLATE_ARGUMENTS
-INDEXITERATOR_TYPE::~IndexIterator() {
-  if (page_ != nullptr && buffer_pool_manager_ != nullptr) {
-    buffer_pool_manager_->UnpinPage(page_->GetPageId(), false);
-    page_ = nullptr;
+INDEXITERATOR_TYPE::~IndexIterator() { Release(); }
+
+INDEX_TEMPLATE_ARGUMENTS
+void INDEXITERATOR_TYPE::Release() {
+  if (page_ != nullptr) {
+    const page_id_t id = page_->GetPageId();
+    if (read_latched_) {
+      page_->RUnlatch();
+    }
+    buffer_pool_manager_->UnpinPage(id, false);
   }
+  buffer_pool_manager_ = nullptr;
+  page_ = nullptr;
+  index_ = 0;
+  read_latched_ = false;
 }
 
 INDEX_TEMPLATE_ARGUMENTS
 INDEXITERATOR_TYPE::IndexIterator(INDEXITERATOR_TYPE &&other) noexcept
-    : buffer_pool_manager_(other.buffer_pool_manager_), page_(other.page_), index_(other.index_) {
-  other.buffer_pool_manager_ = nullptr;
-  other.page_ = nullptr;
-  other.index_ = 0;
-}
+    : buffer_pool_manager_(std::exchange(other.buffer_pool_manager_, nullptr)),
+      page_(std::exchange(other.page_, nullptr)),
+      index_(std::exchange(other.index_, 0)),
+      read_latched_(std::exchange(other.read_latched_, false)) {}
 
 INDEX_TEMPLATE_ARGUMENTS
 auto INDEXITERATOR_TYPE::operator=(INDEXITERATOR_TYPE &&other) noexcept -> INDEXITERATOR_TYPE & {
   if (this != &other) {
-    if (page_ != nullptr && buffer_pool_manager_ != nullptr) {
-      buffer_pool_manager_->UnpinPage(page_->GetPageId(), false);
-    }
-    buffer_pool_manager_ = other.buffer_pool_manager_;
-    page_ = other.page_;
-    index_ = other.index_;
-    other.buffer_pool_manager_ = nullptr;
-    other.page_ = nullptr;
-    other.index_ = 0;
+    Release();
+    buffer_pool_manager_ = std::exchange(other.buffer_pool_manager_, nullptr);
+    page_ = std::exchange(other.page_, nullptr);
+    index_ = std::exchange(other.index_, 0);
+    read_latched_ = std::exchange(other.read_latched_, false);
   }
   return *this;
 }
@@ -78,25 +83,33 @@ auto INDEXITERATOR_TYPE::operator++() -> INDEXITERATOR_TYPE & {
   if (page_ == nullptr) {
     return *this;
   }
-  auto *leaf_page = reinterpret_cast<LeafPage *>(page_->GetData());
+  auto *leaf = reinterpret_cast<LeafPage *>(page_->GetData());
   ++index_;
-  while (index_ >= leaf_page->GetSize()) {
-    page_id_t next_page_id = leaf_page->GetNextPageId();
-    if (next_page_id == INVALID_PAGE_ID) {
-      buffer_pool_manager_->UnpinPage(page_->GetPageId(), false);
-      buffer_pool_manager_ = nullptr;
-      page_ = nullptr;
-      index_ = 0;
+  while (index_ >= leaf->GetSize()) {
+    const page_id_t next_id = leaf->GetNextPageId();
+    if (next_id == INVALID_PAGE_ID) {
+      Release();
       return *this;
     }
-    Page *next_page = buffer_pool_manager_->FetchPage(next_page_id);
-    if (next_page == nullptr) {
+    Page *next = buffer_pool_manager_->FetchPage(next_id);
+    if (next == nullptr) {
+      Release();
       throw Exception(ExceptionType::OUT_OF_MEMORY, "B+ tree iterator FetchPage: buffer pool exhausted");
     }
-    buffer_pool_manager_->UnpinPage(page_->GetPageId(), false);
-    page_ = next_page;
+    const bool latched = read_latched_;
+    if (latched && !next->TryRLatch()) {
+      buffer_pool_manager_->UnpinPage(next_id, false);
+      Release();
+      throw ScanConflictException();
+    }
+    const page_id_t previous_id = page_->GetPageId();
+    if (latched) {
+      page_->RUnlatch();
+    }
+    buffer_pool_manager_->UnpinPage(previous_id, false);
+    page_ = next;
     index_ = 0;
-    leaf_page = reinterpret_cast<LeafPage *>(page_->GetData());
+    leaf = reinterpret_cast<LeafPage *>(page_->GetData());
   }
   return *this;
 }

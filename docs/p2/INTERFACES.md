@@ -1,52 +1,48 @@
-# P2 文件归属与接口交接
+# P2 当前接口与交接（2026-12-08）
 
-此文件记录当前 project2 单线程共同基线。页面 #7 与查询／插入 #9 已集成，3/4 号按本页契约继续开发；并发 PR #8 尚待后续联调接入。
+公共 `project2` 已集成 #7 页面、#9 查询／插入、#6 迭代器与 #8 并发查询／插入／扫描。函数参数继续保持课程 API；资源归属以本页和 [锁约定](contracts/05-concurrency.md) 为准。
 
-## 共享文件按函数归属
+## 函数归属
 
-| 方法或逻辑 | 初始实现负责人 | 后续对接 |
+| 逻辑 | 初始实现 | 当前维护／下一步 |
 | --- | --- | --- |
-| 三个 Page 类的 Init、元数据 getter/setter、KeyAt/ValueAt、next_page_id | 1 | 2/3 提出插入、删除、搬移辅助方法需要；由 1 统一维护页面文件 |
-| BPlusTree 构造、IsEmpty、GetRootPageId、公共找叶子页方法 | 2 | 3/4 复用；5 设计并发版遍历和根页保护 |
-| GetValue、Insert、分裂、新根与向父节点插入 | 2 | 1 提供页面原语；5 加锁改造 |
-| Remove、借元素、合并、根收缩及待删除页处理 | 3 | 复用 2 的查找；5 加锁改造 |
-| Begin()、Begin(key)、End() 及 IndexIterator | 4 | 使用 1 的叶子 next 链和 2 的定位；与 5 对齐扫描持锁策略 |
-| 读写锁、安全节点判断、事务页集合、释放与删除顺序 | 5 | 和 2/3/4 共同确认对现有方法的改动 |
-| 构建、CI、打包与公共接口文档 | 1 | 与组长、4 号验收对接 |
-
-`FindLeafPage(key, leftmost)` 已作为 public 方法提供。当前单线程版本返回已 pin、未加锁的叶子页；空树返回 nullptr；调用方负责 Unpin。3/4 号复用它，不另写下行遍历。
+| 页类型、size、max_size、页内增删与搬移 | 1 吴佳忆 | 页面接口由 1 号维护，移动孩子时树层负责锁和 parent_page_id |
+| 查询、插入、分裂及建新根 | 2 梁怡莲 | 5 号已接入锁与事务页面集合 |
+| Remove、借元素／合并、根收缩 | 3 肖子瑞 | 暂无实现提交，基于下述 DELETE context 完成 |
+| Begin/Begin(key)/End 与 IndexIterator | 4 吴雅卓 | 5 号已接入读锁生命周期；4 号继续独立验收与汇总 |
+| 页面锁、根入口、资源释放、待删除回收 | 5 何佳绮 | 已交付查询／插入／扫描；后续审阅并适配删除 |
 
 ## 页面约定
 
-- 当前类为 `BPlusTreePage`、`BPlusTreeInternalPage`、`BPlusTreeLeafPage`，均使用 BufferPoolManager 取得的 Page 数据区。节点不是单独 `new` 出来的树对象。
-- 内部页第 0 个 key 无效，但第 0 个 child page_id 有效；内部页 size 的计数含义必须与定位、分裂、借元素和合并一致。
-- 叶子页保存 `KeyType → RID`，通过 `next_page_id_` 形成单向链；不要按教程泛化图擅自改成另一种布局。
-- 内部页和叶子页的 `max_size` 可以不同。1/2/3 需确定各自的满页、最小占用、根页例外，以及分裂/合并前后的 size，写入本页后统一使用。
-- 页面搬移后，负责该次树操作的 2/3 号维护被搬移孩子的 parent_page_id；辅助函数若承担此操作，需明确标注。
-- 页内辅助方法与树层操作分开：页内方法操作布局与键值，树层负责 Fetch/New、pin、dirty 与页面锁。
+- 内部页第 0 个 key 无效，第 0 个 child 有效；size 为孩子数，max_size 为实际硬容量。叶子 size 为键值对数。
+- 非根 min_size = max_size / 2；叶子根至少 1 项，内部根至少 2 个孩子。
+- 不写 max_size+1 到页面数组。并发插入的内部页分裂先在临时数组合入新项，再均分并上提分隔键。
+- 页面原语不自行加锁。树层负责 Fetch/New、锁、dirty 和孩子 parent_page_id；不能在获取孩子失败时静默跳过更新。
 
-## 树与根页
+## 公共找叶子页与扫描
 
-- 保留现有 `GetValue`、`Insert`、`Remove`、`Begin`、`End` 签名及 transaction 参数。
-- 只支持唯一键：重复 Insert 返回 false，不能像 P1 哈希表那样覆盖成另一条记录。
-- 2 号负责首次建树、分裂升根；3 号负责删空和根收缩。root_page_id 变化时调用现有 `UpdateRootPageId`，保证 header 页中的记录同步。
-- comparator 的返回值决定键的相对顺序，不把 GenericKey 当成整数直接比较。
-- 每次 Fetch/New 取得的 pin 必须有对应释放；修改过的页面在 Unpin 时保留 dirty。是否持锁、由谁解锁和释放 pin 要在辅助方法注释中写清。
+```cpp
+// 返回已 pin + 已持读锁的叶子；空树返回 nullptr。
+auto FindLeafPage(const KeyType &key, bool leftmost = false) -> Page *;
+auto FindLeafPageRead(const KeyType &key, bool leftmost = false) -> Page *;
+```
 
-## 迭代器与并发
+调用方必须先 RUnlatch，再 Unpin。`leftmost=true` 忽略 key，沿第 0 个孩子下行。写操作不得调用这个读锁入口后直接修改页面。
 
-- `Begin(key)` 定位第一个不小于 key 的键；测试包含 key 不存在、位于两页之间、大于最大值和空树的情况。
-- IsEnd 表示越过最后一个有效元素的结束态，不是“正好指向最后一项”。`operator*`、`operator++`、相等/不等比较围绕同一结束态定义。
-- 4 号定义迭代器拥有的页面 pin/读锁、跨页释放和析构行为；复制/移动语义也要明确，避免重复释放。
-- 5 号在 `Page` 上获取读写锁；transaction 的 `GetPageSet` / `AddIntoPageSet` 跟踪路径页，`GetDeletedPageSet` / `AddIntoDeletedPageSet` 跟踪待删除页。
-- 先获取子页锁，再按安全条件释放祖先；修改根页需独立协调根页入口保护。页面先 unlatch 再 unpin。
-- 5 号和 4 号共同确定迭代器扫描与兄弟节点合并的锁顺序，按教程处理叶链横向访问，验证不发生循环等待。
+Begin 接管叶子的读锁与 pin，IndexIterator 在解引用、读取 next 期间保持保护；跨页先取得下一页读锁再释放当前页。横向取锁冲突时释放资源并抛出 ScanConflictException，不能将冲突伪装成正常结束。析构、移动赋值覆盖旧对象、进入 End 均先解锁再 Unpin。
 
-## 第一次接口 PR 需要补充
+## 成员三的写锁入口
 
-| 约定 | 填写人 | 当前状态 |
-| --- | --- | --- |
-| Page 的定位、插入、删除、搬移辅助方法签名与 size 规则 | 1，和 2/3 确认 | 已集成；max_size 为硬容量，内部页 size 为孩子数 |
-| 公共找叶子页方法 `FindLeafPage` | 2，和 3/4/5 确认 | 已定稿：`Page *FindLeafPage(const KeyType &key, bool leftmost = false)`；返回已 Fetch 且已 Pin、未加锁的叶子页；空树返回 `nullptr`；调用方负责 `UnpinPage`；`leftmost=true` 时忽略 key、沿第 0 个孩子下行（供 `Begin()` 使用） |
-| 迭代器构造、结束态、复制/移动及页面资源归属 | 4，和 5 确认 | 待实现前确定 |
-| 根页保护、操作类型和安全节点判定 | 5，和 2/3/4 确认 | #8 已提供基础设施，待后续并发接入 |
+```cpp
+BPlusTreeLatchContext context(buffer_pool_manager_, &latch_state_,
+                             BPlusTreeOperation::DELETE, transaction);
+Page *page = FindLeafPage(key, &context);
+```
+
+此重载是类内方法，页面写锁与 pin 由 context 持有；空树返回 nullptr，退出作用域自动释放。context 已持有根入口时，不再调用 IsEmpty/GetRootPageId 重复获取入口锁。
+
+- 父页通过 context.FetchPage 复用持锁页；兄弟页用 TryFetchPage，不阻塞横向等待。
+- 在修改键和布局前取齐重平衡需要的兄弟锁；失败后退出本次 context，从根重试。
+- 修改页 MarkDirty；移除父页及叶链引用后 RetirePage；context 在释放全部锁和 pin 后回收。
+- 根收缩和删空通过 SetRootPageId 更新根号及 header，保持根入口写锁。
+- 3 号提交基础删除测试后，5 号继续审阅和完成删除并发、混合与 TSan 验收。

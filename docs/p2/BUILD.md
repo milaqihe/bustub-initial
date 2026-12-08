@@ -70,7 +70,7 @@ cmake --build build/p2-asan --target check-clang-tidy-p2
 
 ## 最终打包
 
-根 CMake 的 `P2_FILES` 包含 **P2 十个源码文件 + P1 六个源码文件，共 16 个文件**。全部验收完成后，组长执行：
+根 CMake 的 `P2_FILES` 包含 **P2 原十个源码文件 + 并发锁头文件及 Page/读写锁两个扩展头文件 + P1 六个源码文件，共 19 个文件**。全部验收完成后，组长执行：
 
 ```bash
 cmake --build build/p2-asan --target submit-p2

@@ -2,7 +2,23 @@
 
 负责人：**肖子瑞**；GitHub：`xxz00z`。开发分支：`p2/03-delete`，PR 目标：`project2`。
 
-你负责 Remove、兄弟借元素、节点合并、根收缩和空树处理。先确定页面原语与公共定位接口，再实现单线程删除；并发锁由 5 号后续接入。
+你负责 Remove、兄弟借元素、节点合并、根收缩和空树处理。当前页面、定位与锁 context 已提供，你按 DELETE context 入口完成删除算法和基础测试，5 号负责随后审阅及并发联调。
+
+## 2026-12-08 当前基线交接
+
+页面、查询／插入、迭代器及并发锁 context 均已进入 project2。先在本人的 p2/03-delete 分支保存工作，再 `git fetch origin`、`git merge origin/project2`；无需等待其他模块。
+
+公共 FindLeafPage 当前返回读锁＋pin，不能直接用于修改。Remove 类内入口使用：
+
+```cpp
+BPlusTreeLatchContext context(buffer_pool_manager_, &latch_state_,
+                             BPlusTreeOperation::DELETE, transaction);
+Page *page = FindLeafPage(key, &context);
+```
+
+借元素、合并、根收缩的算法仍由你完成。父页通过 context.FetchPage 复用，兄弟页 TryFetchPage，在修改前取齐兄弟锁；失败退出作用域后从根重试。修改页 MarkDirty，移除引用后 RetirePage，根号通过 SetRootPageId 更新。context 负责先解锁再 Unpin。完整约定见 [接口交接](../INTERFACES.md) 和 [锁约定](../contracts/05-concurrency.md)。
+
+PR 目标保持 project2，提交本人实现、基础测试和模块说明。成员五随后审阅并继续并发删除／混合验收，成员四重跑删除后扫描。
 
 ## 你改哪些地方
 
