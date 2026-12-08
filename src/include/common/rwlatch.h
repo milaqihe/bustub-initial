@@ -12,44 +12,47 @@
 
 #pragma once
 
-#include <mutex>  // NOLINT
-#include <shared_mutex>
+#include <pthread.h>
+
+#include <cerrno>
+#include <system_error>
 
 #include "common/macros.h"
 
 namespace bustub {
 
-/**
- * Reader-Writer latch backed by std::mutex.
- */
+/** Reader-writer latch with an explicit native lock lifetime, including address reuse. */
 class ReaderWriterLatch {
  public:
-  /**
-   * Acquire a write latch.
-   */
-  void WLock() { mutex_.lock(); }
+  ReaderWriterLatch() { Check(pthread_rwlock_init(&mutex_, nullptr)); }
+  ~ReaderWriterLatch() {
+    if (pthread_rwlock_destroy(&mutex_) != 0) {
+      std::terminate();
+    }
+  }
+  DISALLOW_COPY_AND_MOVE(ReaderWriterLatch);
 
-  auto TryWLock() -> bool { return mutex_.try_lock(); }
-
-  /**
-   * Release a write latch.
-   */
-  void WUnlock() { mutex_.unlock(); }
-
-  /**
-   * Acquire a read latch.
-   */
-  void RLock() { mutex_.lock_shared(); }
-
-  auto TryRLock() -> bool { return mutex_.try_lock_shared(); }
-
-  /**
-   * Release a read latch.
-   */
-  void RUnlock() { mutex_.unlock_shared(); }
+  void WLock() { Check(pthread_rwlock_wrlock(&mutex_)); }
+  auto TryWLock() -> bool { return Try(pthread_rwlock_trywrlock(&mutex_)); }
+  void WUnlock() { Check(pthread_rwlock_unlock(&mutex_)); }
+  void RLock() { Check(pthread_rwlock_rdlock(&mutex_)); }
+  auto TryRLock() -> bool { return Try(pthread_rwlock_tryrdlock(&mutex_)); }
+  void RUnlock() { Check(pthread_rwlock_unlock(&mutex_)); }
 
  private:
-  std::shared_mutex mutex_;
+  static void Check(int result) {
+    if (result != 0) {
+      throw std::system_error(result, std::generic_category(), "reader-writer latch");
+    }
+  }
+  static auto Try(int result) -> bool {
+    if (result == EBUSY) {
+      return false;
+    }
+    Check(result);
+    return true;
+  }
+  pthread_rwlock_t mutex_;
 };
 
 }  // namespace bustub
