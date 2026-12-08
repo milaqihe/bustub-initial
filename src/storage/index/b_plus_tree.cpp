@@ -91,10 +91,27 @@ auto BPLUSTREE_TYPE::GetValue(const KeyType &key, std::vector<ValueType> *result
  */
 INDEX_TEMPLATE_ARGUMENTS
 auto BPLUSTREE_TYPE::Insert(const KeyType &key, const ValueType &value, Transaction *transaction) -> bool {
+  // Reserve the header frame without taking its latch. Metadata is locked last,
+  // after all structural pages, when SetRootPageId publishes the new root.
+  struct HeaderPin {
+    BufferPoolManager *bpm_;
+    Page *page_{nullptr};
+    void Reserve() {
+      page_ = bpm_->FetchPage(HEADER_PAGE_ID);
+      if (page_ == nullptr) {
+        throw Exception(ExceptionType::OUT_OF_MEMORY, "B+ tree header reservation: buffer pool exhausted");
+      }
+    }
+    ~HeaderPin() {
+      if (page_ != nullptr) {
+        bpm_->UnpinPage(HEADER_PAGE_ID, false);
+      }
+    }
+  } header{buffer_pool_manager_};
   BPlusTreeLatchContext context(buffer_pool_manager_, &latch_state_, BPlusTreeOperation::INSERT, transaction);
   if (root_page_id_ == INVALID_PAGE_ID) {
-    // Header acquisition precedes allocation/publication so allocation failure leaves an empty tree.
-    context.FetchPage(HEADER_PAGE_ID);
+    // Reserve frames before publishing an empty tree's first root.
+    header.Reserve();
     page_id_t id;
     Page *page = context.NewPage(&id);
     auto *leaf = reinterpret_cast<LeafPage *>(page->GetData());
@@ -130,7 +147,7 @@ auto BPLUSTREE_TYPE::Insert(const KeyType &key, const ValueType &value, Transact
   }
   const bool grows_root = ancestor == INVALID_PAGE_ID;
   if (grows_root) {
-    context.FetchPage(HEADER_PAGE_ID);
+    header.Reserve();
   }
   struct SplitReservation {
     BPlusTreeLatchContext *context_;

@@ -113,3 +113,6 @@ Linux Clang 14 首轮 TSan 在“新页发布前先持 header 再阻塞获取根
 
 
 Linux 第二轮 TSan 发现活动迭代器持有叶子读锁时再次 Begin 会形成“根入口→叶子、叶子→根入口”的重入锁序环。Page 记录当前线程持有的页读锁数量；嵌套读取的根入口与下行页均改为 no-wait，冲突抛出 ScanConflictException，调用方释放已有迭代器后重试。持有页读锁时禁止直接进入写操作，避免自升级等待。新增 NestedReadsDoNotWaitForRootWhileHoldingIteratorLeaf，验证第二个 Begin、点查、根号／空树查询及写入都不会阻塞在忙碌的根入口，旧迭代器仍可用，最终 pin 与线程读锁计数归零。锁基础增至 12 项，因此每种 sanitizer 的三组重复测试合计 400 次。未关闭 TSan 死锁检查。
+
+
+Linux 后续 TSan 在多层分裂中发现 header 写锁持有期间继续获取搬移孩子锁的顺序环。Header 改为分裂前只保留 pin、预留帧；新根发布时，所有树页的结构处理完成后最后获取 header 写锁，更新后不再获取新的树页锁。HeaderPin 的释放晚于 context，保持页面锁先释放、最后归还 pin。原数据完整性、资源及并发用例继续运行，未增加 suppression。

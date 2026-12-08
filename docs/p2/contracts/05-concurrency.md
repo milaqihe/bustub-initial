@@ -39,7 +39,7 @@ BPlusTreeLatchContext context(buffer_pool_manager_, &latch_state_, operation, tr
 
 安全条件与实际算法一致：查询取得子页读锁即可释放祖先；插入 size < max_size 时安全（只有插入前已满才向父层传播分裂）；普通删除 size > min_size，叶子根删除 size > 1，内部根删除 size > 2。
 
-根入口只保护进入根与根号变化，取得安全页后释放，不是一把覆盖整次树操作的全局锁。新根通过 SetRootPageId 在根入口写锁及 header 页写锁下发布。
+根入口只保护进入根与根号变化，取得安全页后释放，不是一把覆盖整次树操作的全局锁。新根通过 SetRootPageId 在根入口写锁下发布；header 在分裂前仅保留 pin，树页锁获取和结构处理完成后最后取 header 写锁，禁止持 header 锁继续取树页锁。
 
 ## 插入与多层分裂
 
