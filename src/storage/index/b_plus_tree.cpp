@@ -248,7 +248,25 @@ void BPLUSTREE_TYPE::Remove(const KeyType &key, Transaction *transaction) {}
  * @return : index iterator
  */
 INDEX_TEMPLATE_ARGUMENTS
-auto BPLUSTREE_TYPE::Begin() -> INDEXITERATOR_TYPE { return INDEXITERATOR_TYPE(); }
+auto BPLUSTREE_TYPE::Begin() -> INDEXITERATOR_TYPE {
+  Page *page = FindLeafPage(KeyType{}, true);
+  while (page != nullptr) {
+    auto *leaf = reinterpret_cast<LeafPage *>(page->GetData());
+    if (leaf->GetSize() != 0) {
+      return INDEXITERATOR_TYPE(buffer_pool_manager_, page, 0);
+    }
+    const page_id_t next = leaf->GetNextPageId();
+    buffer_pool_manager_->UnpinPage(page->GetPageId(), false);
+    if (next == INVALID_PAGE_ID) {
+      return INDEXITERATOR_TYPE();
+    }
+    page = buffer_pool_manager_->FetchPage(next);
+    if (page == nullptr) {
+      throw Exception(ExceptionType::OUT_OF_MEMORY, "B+ tree scan FetchPage: buffer pool exhausted");
+    }
+  }
+  return INDEXITERATOR_TYPE();
+}
 
 /*
  * Input parameter is low key, find the leaf page that contains the input key
@@ -256,7 +274,26 @@ auto BPLUSTREE_TYPE::Begin() -> INDEXITERATOR_TYPE { return INDEXITERATOR_TYPE()
  * @return : index iterator
  */
 INDEX_TEMPLATE_ARGUMENTS
-auto BPLUSTREE_TYPE::Begin(const KeyType &key) -> INDEXITERATOR_TYPE { return INDEXITERATOR_TYPE(); }
+auto BPLUSTREE_TYPE::Begin(const KeyType &key) -> INDEXITERATOR_TYPE {
+  Page *page = FindLeafPage(key);
+  while (page != nullptr) {
+    auto *leaf = reinterpret_cast<LeafPage *>(page->GetData());
+    const int index = leaf->KeyIndex(key, comparator_);
+    if (index < leaf->GetSize()) {
+      return INDEXITERATOR_TYPE(buffer_pool_manager_, page, index);
+    }
+    const page_id_t next = leaf->GetNextPageId();
+    buffer_pool_manager_->UnpinPage(page->GetPageId(), false);
+    if (next == INVALID_PAGE_ID) {
+      return INDEXITERATOR_TYPE();
+    }
+    page = buffer_pool_manager_->FetchPage(next);
+    if (page == nullptr) {
+      throw Exception(ExceptionType::OUT_OF_MEMORY, "B+ tree scan FetchPage: buffer pool exhausted");
+    }
+  }
+  return INDEXITERATOR_TYPE();
+}
 
 /*
  * Input parameter is void, construct an index iterator representing the end
@@ -264,7 +301,10 @@ auto BPLUSTREE_TYPE::Begin(const KeyType &key) -> INDEXITERATOR_TYPE { return IN
  * @return : index iterator
  */
 INDEX_TEMPLATE_ARGUMENTS
-auto BPLUSTREE_TYPE::End() -> INDEXITERATOR_TYPE { return INDEXITERATOR_TYPE(); }
+auto BPLUSTREE_TYPE::End() -> INDEXITERATOR_TYPE {
+  // 结束态以 page_ 为空表示，不持有任何页面的 pin，因此返回默认构造的迭代器。
+  return INDEXITERATOR_TYPE();
+}
 
 /**
  * @return Page id of the root of this tree
