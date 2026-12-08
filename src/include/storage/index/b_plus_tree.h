@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "concurrency/transaction.h"
+#include "storage/index/b_plus_tree_latch.h"
 #include "storage/index/index_iterator.h"
 #include "storage/page/b_plus_tree_internal_page.h"
 #include "storage/page/b_plus_tree_leaf_page.h"
@@ -57,8 +58,11 @@ class BPlusTree {
   // return the page id of the root node
   auto GetRootPageId() -> page_id_t;
 
-  // Single-threaded P2 baseline: returns a pinned, unlatched leaf. Caller Unpins.
+  // Concurrent branch: returns a pinned, read-latched leaf. RUnlatch before Unpin.
   auto FindLeafPage(const KeyType &key, bool leftmost = false) -> Page *;
+
+  // Explicit read-latch entrypoint; same ownership contract as FindLeafPage.
+  auto FindLeafPageRead(const KeyType &key, bool leftmost = false) -> Page *;
 
   // index iterator
   auto Begin() -> INDEXITERATOR_TYPE;
@@ -78,16 +82,19 @@ class BPlusTree {
   void RemoveFromFile(const std::string &file_name, Transaction *transaction = nullptr);
 
  private:
+  friend class BPlusTreeConcurrencyTest;
+
+  auto FindLeafPage(const KeyType &key, BPlusTreeLatchContext *context, bool leftmost = false) -> Page *;
+  void SetRootPageId(page_id_t page_id, BPlusTreeLatchContext *context, int insert_record = 0);
+
   void UpdateRootPageId(int insert_record = 0);
-
-  void InsertIntoParent(page_id_t parent_page_id, page_id_t old_page_id, const KeyType &key, page_id_t new_page_id);
-
-  void SetChildParent(page_id_t child_page_id, page_id_t parent_page_id);
 
   /* Debug Routines for FREE!! */
   void ToGraph(BPlusTreePage *page, BufferPoolManager *bpm, std::ofstream &out) const;
 
   void ToString(BPlusTreePage *page, BufferPoolManager *bpm) const;
+
+  mutable BPlusTreeLatchState latch_state_;
 
   // member variable
   std::string index_name_;

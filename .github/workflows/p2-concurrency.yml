@@ -44,7 +44,7 @@ jobs:
           -DBUSTUB_SANITIZER=${{ matrix.sanitizer }}
           -DCMAKE_C_COMPILER=clang-14 -DCMAKE_CXX_COMPILER=clang++-14
       - name: Build foundations
-        run: cmake --build build --target b_plus_tree_page_test b_plus_tree_latch_test b_plus_tree_concurrent_test b_plus_tree_concurrent_integration_test p2_quality_iterator_test -j 4
+        run: cmake --build build --target b_plus_tree_page_test b_plus_tree_latch_test b_plus_tree_concurrent_test b_plus_tree_concurrent_integration_test p2_quality_iterator_test b_plus_tree_delete_test b_plus_tree_delete_integration_test -j 4
       - name: Run page and latch tests
         env:
           ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
@@ -52,9 +52,11 @@ jobs:
         run: |
           ./build/test/b_plus_tree_page_test
           ./build/test/b_plus_tree_latch_test --gtest_repeat=20 --gtest_break_on_failure
-          ./build/test/b_plus_tree_concurrent_test --gtest_filter='BPlusTreeConcurrentTest.InsertTest*' --gtest_repeat=20 --gtest_break_on_failure
+          ./build/test/b_plus_tree_concurrent_test --gtest_repeat=20 --gtest_break_on_failure
           ./build/test/b_plus_tree_concurrent_integration_test --gtest_repeat=20 --gtest_break_on_failure
-          ./build/test/p2_quality_iterator_test --gtest_filter=-P2QualityIteratorTest.DeleteKeepsLeafChainIntact
+          ./build/test/p2_quality_iterator_test
+          ./build/test/b_plus_tree_delete_test --gtest_also_run_disabled_tests
+          ./build/test/b_plus_tree_delete_integration_test --gtest_repeat=20 --gtest_break_on_failure
       - name: Check concurrency format
         run: >-
           clang-format-14 --dry-run --Werror
@@ -67,6 +69,7 @@ jobs:
           test/storage/b_plus_tree_concurrent_integration_test.cpp
           src/include/storage/index/index_iterator.h
           src/storage/index/index_iterator.cpp
+          test/storage/b_plus_tree_delete_integration_test.cpp
       - name: P1 regression
         if: matrix.sanitizer == 'address'
         run: cmake --build build --target check-p1 -j 4

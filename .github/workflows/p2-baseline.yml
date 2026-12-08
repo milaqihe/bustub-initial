@@ -35,7 +35,7 @@ jobs:
           -DBUSTUB_SANITIZER=address
           -DCMAKE_C_COMPILER=clang-14 -DCMAKE_CXX_COMPILER=clang++-14
       - name: Build P2 baseline
-        run: cmake --build build --target b_plus_tree_insert_test b_plus_tree_page_test b_plus_tree_split_regression_test p2_quality_iterator_test -j 4
+        run: cmake --build build --target b_plus_tree_insert_test b_plus_tree_page_test b_plus_tree_split_regression_test p2_quality_iterator_test b_plus_tree_delete_test b_plus_tree_delete_integration_test -j 4
       - name: Run P2 baseline
         env:
           ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
@@ -43,8 +43,9 @@ jobs:
           ./build/test/b_plus_tree_insert_test
           ./build/test/b_plus_tree_page_test
           ./build/test/b_plus_tree_split_regression_test
-          # Remove is owned by member 3 and is not implemented on this baseline.
-          ./build/test/p2_quality_iterator_test --gtest_filter=-P2QualityIteratorTest.DeleteKeepsLeafChainIntact
+          ./build/test/p2_quality_iterator_test
+          ./build/test/b_plus_tree_delete_test --gtest_also_run_disabled_tests
+          ./build/test/b_plus_tree_delete_integration_test
       - name: Check changed source format
         run: >-
           clang-format-14 --dry-run --Werror
@@ -54,5 +55,6 @@ jobs:
           src/include/storage/index/index_iterator.h
           src/storage/index/index_iterator.cpp
           test/p2_quality/p2_quality_iterator_test.cpp
+          test/storage/b_plus_tree_delete_integration_test.cpp
       - name: P1 regression
         run: cmake --build build --target check-p1 -j 4
