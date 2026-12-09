@@ -1,8 +1,8 @@
 # 任务 4：迭代器、独立测试与报告汇总
 
 - 姓名 / GitHub：吴雅卓 / `WUCROW2006`。
-- 开发分支：`p2/04-iterator-quality`。
-- 对应 PR / 被测提交：接口约定见 PR #6（Draft）；代码提交 `08f818d`（本地，尚未推送），其父提交为 `c0f11d7`，与 `origin/project2` 同一基线 `85308f6`。
+- 开发分支：`p2/04-iterator-quality`，已由 PR #6 合入；验收分支 `p2/04-acceptance`。
+- 对应 PR / 被测提交：接口约定与实现见 PR #6；本人提交 `3d36325`（代码）与 `1efe3b9`（报告）均已进入 `project2`。验收所测为集成分支 `project2`，顶端提交 `f7ca6fdd`。
 
 ## 设计与实际实现
 
@@ -123,27 +123,27 @@ leaf [2,4,6] -> [8,10,12]
 
 | 步骤 | 命令 | 结果 |
 | --- | --- | --- |
-| 编译 | 临时应用 PR #7 补丁后 `cmake --build build --target p2_quality_iterator_test -j 8` | 通过，库与测试目标均链接成功 |
-| 空树用例 | `./build/test/p2_quality_iterator_test --gtest_filter=P2QualityIteratorTest.EmptyTreeIsEnd` | `[ OK ]`，3 ms，1 个用例通过 |
-| 其余九个用例 | 同目标，未加 filter | 未执行。`Insert` 在当前基线为占位实现（恒返回 `false`），插入无法生效 |
+| 配置 | `cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug` | 完成，Configuring 1.1 s、Generating 1.4 s |
+| 编译 | `cmake --build build --target p2_quality_iterator_test -j 4` | 通过，`libbustub.a` 与测试目标均链接成功 |
+| 全部用例 | `./build/test/p2_quality_iterator_test` | `[  PASSED  ] 10 tests.`，合计 42 ms |
 | pin 归零验证 | 临时探针手工构造三页叶链（容量 3，分别装 1-3、4-6、7-8） | 整链扫描得 1 至 8；从第二页下标 1 起扫得 5 至 8；结束后三页 `DeletePage` 均返回 `true` |
-| 重复运行 | `--gtest_repeat=20` | 未执行，待完整用例可运行后进行 |
-| ASan / TSan | 独立构建目录 | 未执行，待全部模块合入后进行 |
+| 重复运行 | `--gtest_repeat=20` | 未执行，留待汇总验收时统一安排 |
+| ASan / TSan | 独立构建目录 | 由组长在集成阶段执行，结果见末节 |
 
 十个用例及其覆盖点：
 
 | 用例 | 覆盖点 | 当前状态 |
 | --- | --- | --- |
 | `EmptyTreeIsEnd` | 空树两个入口、结束态相等 | 通过 |
-| `SingleLeafPageScan` | 单页内递增 | 未执行 |
-| `MultiPageScanCrossesLeafChain` | 跨页后结果完整、键严格递增 | 未执行 |
-| `IncrementPastLastElementStaysEnd` | 越界后停在结束态、幂等 | 未执行 |
-| `BeginWithExistingKey` | 十个键逐个定位到自身 | 未执行 |
-| `BeginWithMissingKeyReturnsSuccessor` | 缺失键定位到后继，覆盖页间缝隙 | 未执行 |
-| `BeginBelowMinimumEqualsBegin` | 小于最小值时等价于 `Begin()` | 未执行 |
-| `BeginBeyondMaximumIsEnd` | 大于最大值时返回结束态 | 未执行 |
-| `ScanFromKeyMatchesSuffix` | 十个起点各扫一遍，结果等于整表后缀 | 未执行 |
-| `DeleteKeepsLeafChainIntact` | 删除后叶链不断裂 | 未执行（另需 `Remove`） |
+| `SingleLeafPageScan` | 单页内递增 | 通过 |
+| `MultiPageScanCrossesLeafChain` | 跨页后结果完整、键严格递增 | 通过 |
+| `IncrementPastLastElementStaysEnd` | 越界后停在结束态、幂等 | 通过 |
+| `BeginWithExistingKey` | 十个键逐个定位到自身 | 通过 |
+| `BeginWithMissingKeyReturnsSuccessor` | 缺失键定位到后继，覆盖页间缝隙 | 通过 |
+| `BeginBelowMinimumEqualsBegin` | 小于最小值时等价于 `Begin()` | 通过 |
+| `BeginBeyondMaximumIsEnd` | 大于最大值时返回结束态 | 通过 |
+| `ScanFromKeyMatchesSuffix` | 十个起点各扫一遍，结果等于整表后缀 | 通过 |
+| `DeleteKeepsLeafChainIntact` | 删除后叶链不断裂 | 通过 |
 
 `DeletePage` 作为 pin 检查手段的理由：缓冲区管理器在页面仍被 pin 时拒绝删除该页，因此三次删除全部成功即可反证扫描结束后没有任何页处于 pin 状态，同时覆盖"析构未归还"与"重复归还导致计数为负"两种错误。
 
@@ -216,7 +216,7 @@ leaf [2,4,6] -> [8,10,12]
 
 ### 汇总职责的当前进度
 
-本人同时负责 `reports/p2/report.md` 与 `reports/p2/acceptance.md` 的汇总。当前五个模块中只有成员一的页面模块与成员四的迭代器模块已提交代码，报告与验收表仍在等待其余模块的实测数据，暂不填写结论，避免与最终版本不一致。
+本人同时负责 `reports/p2/report.md` 与 `reports/p2/acceptance.md` 的汇总。五个模块已于 2026-12-08 全部合入 `project2`（顶端 `f7ca6fdd`），迭代器模块的实测数据已在验收分支上取得，可以开始填写汇总表；其余模块的结果按其各自报告引用，不在本文件重述。
 
 
 ## 2026-12-08 组长审阅与集成（何佳绮）
@@ -226,3 +226,21 @@ leaf [2,4,6] -> [8,10,12]
 Begin/Begin(key) 统一调用公共 FindLeafPage 与 LeafPage::KeyIndex，删除重复的树遍历；Fetch 资源失败明确抛出异常，不再假装扫描正常结束。保留成员四的结束态、移动语义、页 pin 归属及原始提交署名。
 
 本次 ASan 结果：迭代器 9/9、插入 4/4、分裂回归 2/2 通过。DeleteKeepsLeafChainIntact 依赖尚未提交的成员三 Remove，原断言保留，暂不列入本阶段通过数。页面及 P1 回归由公共 CI 一并执行。后续并发扫描锁由成员五在 #8 接入。
+
+## 2026-12-09 集成后验收（吴雅卓）
+
+在 `project2` 顶端 `f7ca6fdd` 上重新配置并构建，执行全部十个迭代器用例。
+
+| 项目 | 取值 |
+| --- | --- |
+| 分支 / 提交 | `p2/04-acceptance`，基于 `project2` 的 `f7ca6fdd` |
+| 配置命令 | `cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug` |
+| 构建命令 | `cmake --build build --target p2_quality_iterator_test -j 4` |
+| 执行命令 | `./build/test/p2_quality_iterator_test` |
+| 结果 | 10 个用例全部通过，合计 42 ms |
+
+各用例耗时：`EmptyTreeIsEnd` 5 ms、`SingleLeafPageScan` 4 ms、`MultiPageScanCrossesLeafChain` 5 ms、`IncrementPastLastElementStaysEnd` 4 ms、`BeginWithExistingKey` 3 ms、`BeginWithMissingKeyReturnsSuccessor` 4 ms、`BeginBelowMinimumEqualsBegin` 3 ms、`BeginBeyondMaximumIsEnd` 2 ms、`ScanFromKeyMatchesSuffix` 3 ms、`DeleteKeepsLeafChainIntact` 4 ms。
+
+与前一次执行相比有三处不同。其一，不再需要临时应用 PR #7 的 `GetItem` 补丁，该接口已随主线合入。其二，`DeleteKeepsLeafChainIntact` 依赖的 `Remove` 由成员三实现并合入，该用例由未执行转为通过，原先仅用于验证 pin 归零的手工探针不再需要。其三，`Insert` 由插入模块实现，测试夹具中的插入调用产生真实树结构，前次因插入恒返回 `false` 而无法运行的其他用例全部生效。
+
+结论的适用范围：本节只覆盖迭代器模块的十个用例。P1 回归、页面模块与插入删除的完整回归由各自报告及公共 CI 记录，不在本节重复。
