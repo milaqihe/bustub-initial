@@ -37,12 +37,7 @@ constexpr const char *kLogFile = "p2_quality_iterator_test.log";
 
 }  // namespace
 
-/**
- * 迭代器边界回归测试。
- *
- * 叶子页容量取 3、内部页容量取 4，使少量数据即可触发页分裂与多层结构，
- * 从而覆盖跨页递增、页间缝隙、空页跳过等只在多页情形下出现的分支。
- */
+// 迭代器边界回归测试
 class P2QualityIteratorTest : public ::testing::Test {
  protected:
   void SetUp() override {
@@ -65,7 +60,6 @@ class P2QualityIteratorTest : public ::testing::Test {
     remove(kLogFile);
   }
 
-  // 键为 key，值为以 key 编码的 RID，便于在扫描结果中还原键值对顺序。
   void InsertKey(int64_t key) {
     P2Value rid(0, static_cast<uint32_t>(key));
     EXPECT_TRUE(tree_->Insert(KeyOf(key), rid));
@@ -108,7 +102,6 @@ class P2QualityIteratorTest : public ::testing::Test {
   P2Tree *tree_{nullptr};
 };
 
-// 空树：Begin 与 Begin(key) 都应立即处于结束态，且两个结束态迭代器相等。
 TEST_F(P2QualityIteratorTest, EmptyTreeIsEnd) {
   auto iter = tree_->Begin();
   EXPECT_TRUE(iter.IsEnd());
@@ -119,7 +112,6 @@ TEST_F(P2QualityIteratorTest, EmptyTreeIsEnd) {
   EXPECT_TRUE(seek_iter == tree_->End());
 }
 
-// 单个叶子页（容量 3，插入 3 个键，恰好填满而不分裂）：顺序扫描应得到升序结果。
 TEST_F(P2QualityIteratorTest, SingleLeafPageScan) {
   InsertKey(1);
   InsertKey(2);
@@ -129,7 +121,6 @@ TEST_F(P2QualityIteratorTest, SingleLeafPageScan) {
   EXPECT_EQ(SlotsOfScan(), expected);
 }
 
-// 多页：插入 10 个键必然产生若干叶子页，递增越过页边界后仍需完整、有序。
 TEST_F(P2QualityIteratorTest, MultiPageScanCrossesLeafChain) {
   std::vector<int64_t> expected;
   for (int64_t key = 1; key <= 10; key++) {
@@ -146,7 +137,6 @@ TEST_F(P2QualityIteratorTest, MultiPageScanCrossesLeafChain) {
   }
 }
 
-// 递增越过最后一个元素后应停在结束态，再次递增保持幂等。
 TEST_F(P2QualityIteratorTest, IncrementPastLastElementStaysEnd) {
   for (int64_t key = 1; key <= 10; key++) {
     InsertKey(key);
@@ -166,7 +156,6 @@ TEST_F(P2QualityIteratorTest, IncrementPastLastElementStaysEnd) {
   EXPECT_TRUE(iter == tree_->End());
 }
 
-// Begin(key) 的键恰好存在时，应定位到该键本身。
 TEST_F(P2QualityIteratorTest, BeginWithExistingKey) {
   for (int64_t key = 1; key <= 10; key++) {
     InsertKey(key);
@@ -179,7 +168,6 @@ TEST_F(P2QualityIteratorTest, BeginWithExistingKey) {
   }
 }
 
-// Begin(key) 的键不存在时，应定位到第一个大于该键的元素。
 TEST_F(P2QualityIteratorTest, BeginWithMissingKeyReturnsSuccessor) {
   for (int64_t key = 2; key <= 20; key += 2) {
     InsertKey(key);
@@ -192,7 +180,6 @@ TEST_F(P2QualityIteratorTest, BeginWithMissingKeyReturnsSuccessor) {
   }
 }
 
-// 小于最小键时，Begin(key) 应等价于 Begin()。
 TEST_F(P2QualityIteratorTest, BeginBelowMinimumEqualsBegin) {
   for (int64_t key = 5; key <= 15; key++) {
     InsertKey(key);
@@ -206,7 +193,6 @@ TEST_F(P2QualityIteratorTest, BeginBelowMinimumEqualsBegin) {
   EXPECT_EQ(static_cast<int64_t>((*from_key).second.GetSlotNum()), 5);
 }
 
-// 大于最大键时，Begin(key) 应返回结束态。
 TEST_F(P2QualityIteratorTest, BeginBeyondMaximumIsEnd) {
   for (int64_t key = 1; key <= 10; key++) {
     InsertKey(key);
@@ -217,7 +203,6 @@ TEST_F(P2QualityIteratorTest, BeginBeyondMaximumIsEnd) {
   EXPECT_TRUE(iter == tree_->End());
 }
 
-// 从任意已存在键出发的扫描结果，必须与整树扫描的后缀一致。
 TEST_F(P2QualityIteratorTest, ScanFromKeyMatchesSuffix) {
   std::vector<int64_t> all;
   for (int64_t key = 1; key <= 10; key++) {
@@ -231,8 +216,6 @@ TEST_F(P2QualityIteratorTest, ScanFromKeyMatchesSuffix) {
   }
 }
 
-// 删除引发的借元素与合并会改变叶子链，扫描仍应保持完整有序。
-// 该用例同时依赖成员三的删除路径，单独失败时先确认其是否已合入。
 TEST_F(P2QualityIteratorTest, DeleteKeepsLeafChainIntact) {
   for (int64_t key = 1; key <= 10; key++) {
     InsertKey(key);
