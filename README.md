@@ -1,67 +1,73 @@
-# BusTub Project 1 数据库小组实验
+# BusTub Project 2 · B+ 树索引
 
-[![Project 1](https://github.com/milaqihe/bustub-initial/actions/workflows/cmake.yml/badge.svg?branch=main)](https://github.com/milaqihe/bustub-initial/actions/workflows/cmake.yml?query=branch%3Amain)
+![系统架构](reports/p2/assets/architecture.svg)
 
-本仓库为五人小组的 Project 1 提交，包含**可扩展哈希表、LRU-K 置换器、缓冲池管理器的完整源码和运行截图**。默认分支 `main` 为提交版本。
+**本仓库 `main` 为第二次实验最终验收入口。** 在第一轮 Buffer Pool Manager 上，已完成 B+ 树页面、单点查询、插入与多层分裂、删除与再平衡、有序范围扫描、页面级并发控制。第一轮报告保留在 [Project 1](reports/p1/README.md)。
 
-## 提交内容
+[![P2 基础与静态检查](https://github.com/milaqihe/bustub-initial/actions/workflows/p2-baseline.yml/badge.svg?branch=main)](https://github.com/milaqihe/bustub-initial/actions/workflows/p2-baseline.yml)
+[![P2 ASan / TSan 并发检查](https://github.com/milaqihe/bustub-initial/actions/workflows/p2-concurrency.yml/badge.svg?branch=main)](https://github.com/milaqihe/bustub-initial/actions/workflows/p2-concurrency.yml)
 
-| 内容 | 查看入口 |
+| 老师可以从这里开始 | 内容 |
 | --- | --- |
-| 实验报告、算法设计与流程图 | [实验报告](reports/p1/report.md) |
-| 运行截图 | [截图汇总](reports/p1/README.md#运行截图) · [图片目录](reports/p1/images/) |
-| 48 项测试与 ASan/TSan 验证记录 | [验收记录](reports/p1/acceptance.md) |
-| 最终集成、PR 与版本记录 | [集成记录](reports/p1/integration.md) |
-| 默认分支自动构建与测试 | [GitHub Actions](https://github.com/milaqihe/bustub-initial/actions/workflows/cmake.yml?query=branch%3Amain) |
+| **[完整实验报告](reports/p2/report.md)** | 设计、真实树图、实现要点、测试、问题修复与五人分工 |
+| **[验收记录与全部截图](reports/p2/acceptance.md)** | 实际命令、环境、用例数量、ASan / TSan、Clang 14 检查及 CI 链接 |
+| **[交互可视化 HTML](reports/p2/index.html)** | 下载仓库后打开：23 步真实树状态，可前后切换、拖动与播放 |
+| [构建与现场演示](docs/p2/BUILD.md) | 配置、统一验收、交互打印器、演示数据和提交包 |
 
-## 核心源码
+## 已交付的成果
 
-| 模块 | 头文件 | 实现 | 基础测试 |
-| --- | --- | --- | --- |
-| 可扩展哈希表 | [extendible_hash_table.h](src/include/container/hash/extendible_hash_table.h) | [extendible_hash_table.cpp](src/container/hash/extendible_hash_table.cpp) | [12 项测试](test/container/hash/extendible_hash_table_test.cpp) |
-| LRU-K 置换器 | [lru_k_replacer.h](src/include/buffer/lru_k_replacer.h) | [lru_k_replacer.cpp](src/buffer/lru_k_replacer.cpp) | [13 项测试](test/buffer/lru_k_replacer_test.cpp) |
-| 缓冲池管理器 | [buffer_pool_manager_instance.h](src/include/buffer/buffer_pool_manager_instance.h) | [buffer_pool_manager_instance.cpp](src/buffer/buffer_pool_manager_instance.cpp) | [13 项测试](test/buffer/buffer_pool_manager_instance_test.cpp) |
+| 验证层次 | 实际结果 | 如何复现 |
+| --- | ---: | --- |
+| P2 功能、结构与资源 | **55 项通过 / 9 个目标** | `check-p2` |
+| ASan 重复并发与删除 | **600 次通过** | address 构建中 `check-p2-stress` |
+| TSan 重复并发与删除 | **600 次通过** | thread 构建中 `check-p2-stress` |
+| P1 继承回归 | **48 项通过** | `check-p1` |
+| 真实结构演示 | **23 步，逐步与独立集合核对** | `demo-p2` |
+| 代码与交付 | Clang 14 格式、完整 P2 clang-tidy、19 文件源码包 | CI / `check-p2-format` / `submit-p2` |
 
-另有 [10 项独立补充测试](test/p1_quality/)，覆盖 K=3 排序、历史清理、边界帧、小容量换页、脏页重载、FlushAll、帧复用与并发。
+55 是不同 P2 用例的数量；600 是每种 sanitizer 中四组测试各重复 20 轮的执行次数，两个口径分别记录。并发扫描采用明确的冲突重试语义，详见报告与接口说明。
 
-## 运行结果
+## 真实 B+ 树：插入、合并、根收缩
 
-- P1 全量测试：**48/48 通过**（38 项基础测试 + 10 项独立补充测试）。
-- 2026-11-23 最终 ASan 复跑：48/48 通过；每项用例重复 20 次，**960 次执行全部通过**。
-- 格式与 lint 通过；Linux CI 同时执行 clang-tidy 和六文件打包。
-- 组员独立 TSan 运行：48/48 通过，原始截图保存在仓库。
+下面的页面号、分隔键和叶子链来自本仓库 C++ 演示程序，而非手绘的假想结构。叶子页容量 3、内部页容量 4，使少量操作即可看见多层变化。
 
-下图为组员提交的完整 ASan 运行结果；其他运行截图及其说明见[截图汇总](reports/p1/README.md#运行截图)。
+![实际多层分裂结果](reports/p2/assets/tree-full.svg)
 
-![P1 ASan 全量测试：48/48 通过](reports/p1/images/asan_check_p1.png)
+![删除后的根收缩](reports/p2/assets/tree-root-shrink.svg)
 
-## 复现方法
+[首次分裂](reports/p2/assets/tree-first-split.svg) · [删除与合并](reports/p2/assets/tree-merge.svg) · [单叶根](reports/p2/assets/tree-single-root.svg) · [删空](reports/p2/assets/tree-empty.svg) · [重新插入](reports/p2/assets/tree-reinsert.svg)
 
-安装 CMake 3.26 以上和 C++17 编译器，详细安装与 Linux Clang 14 配置见[构建指南](docs/BUILD.md)。在仓库根目录运行：
+## 一条命令做完整功能验收
+
+建议环境：Ubuntu 22.04、Clang 14、CMake 3.31.10；也支持 macOS AppleClang。配置地址检查后运行：
 
 ```bash
-git clone https://github.com/milaqihe/bustub-initial.git
-cd bustub-initial
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DBUSTUB_SANITIZER=address
-cmake --build build --target check-p1 -j 4
+cmake -S . -B build/p2-asan -DCMAKE_BUILD_TYPE=Debug -DBUSTUB_SANITIZER=address
+cmake --build build/p2-asan --target check-p2 -j 4
+cmake --build build/p2-asan --target check-p1 -j 4
+cmake --build build/p2-asan --target check-p2-stress -j 4
+cmake --build build/p2-asan --target demo-p2 -j 4
+cmake --build build/p2-asan --target submit-p2
 ```
 
-运行质量测试和基础测试的统一入口为 `check-p1`。CI 使用 Ubuntu 22.04、Clang 14、CMake 3.31.10、Debug + ASan；TSan 使用独立构建目录，配置见[验收记录](reports/p1/acceptance.md)。
+`check-p2` 显式启用课程原有的两个禁用删除用例；`demo-p2` 生成 `build/p2-asan/p2-demo.json`；`submit-p2` 在仓库根生成 `project2-submission.zip`。TSan 使用另一目录并设置 `-DBUSTUB_SANITIZER=thread`。完整命令见[构建指南](docs/p2/BUILD.md)。
 
-## 小组分工
+## 运行截图
 
-| 编号 | 姓名 | GitHub | 负责内容 |
+![P2 完整功能验收](reports/p2/assets/02-p2-functional.png)
+
+[迭代器 10 项](reports/p2/assets/01-build-test.png) · [ASan 600 次](reports/p2/assets/03-asan-stress.png) · [TSan 600 次](reports/p2/assets/04-tsan-stress.png) · [P1 48 项](reports/p2/assets/05-p1-regression.png) · [竞争基准与演示](reports/p2/assets/06-contention-demo.png)
+
+截图为真实终端截屏；组长的汇总视图从实际 GTest / CTest 日志提取数量，版本与统计口径见验收记录。
+
+## 五人分工与提交记录
+
+| 成员 | 负责内容 | 主要提交 | 模块说明 |
 | --- | --- | --- | --- |
-| 1 号 | 何佳绮 | milaqihe | 公共环境与接口、CI、代码审阅合并、最终测试和提交整合 |
-| 2 号 | 吴佳忆 | wjy676 | 可扩展哈希表、基础测试、设计说明和拆桶示意图 |
-| 3 号 | 吴雅卓 | WUCROW2006 | LRU-K、基础测试、手算示例和设计说明 |
-| 4 号 | 梁怡莲 | yawyhdhdn | 缓冲池、基础测试、操作流程图和状态图 |
-| 5 号 | 肖子瑞 | xxz00z | 独立质量测试、ASan/TSan 运行截图和验收材料 |
+| 1 · 吴佳忆 / `wjy676` | 公共页、内部页、叶子页与页内原语 | [#7](https://github.com/milaqihe/bustub-initial/pull/7) | [页面](reports/p2/parts/01-pages.md) |
+| 2 · 梁怡莲 / `yawyhdhdn` | 单点查询、插入、多层分裂与新根 | [#9](https://github.com/milaqihe/bustub-initial/pull/9) | [查询与插入](reports/p2/parts/02-search-insert.md) |
+| 3 · 肖子瑞 / `xxz00z` | 删除、兄弟借位、合并与根收缩 | [#10](https://github.com/milaqihe/bustub-initial/pull/10) | [删除](reports/p2/parts/03-delete.md) |
+| 4 · 吴雅卓 / `WUCROW2006` | 迭代器、独立边界测试、验收记录与截图 | [#6](https://github.com/milaqihe/bustub-initial/pull/6) / [#11](https://github.com/milaqihe/bustub-initial/pull/11) | [迭代器与质量](reports/p2/parts/04-iterator-quality.md) |
+| 5 · 何佳绮 / `milaqihe`（组长） | 页面级并发、审阅集成、完整回归与最终可视化交付 | [#8](https://github.com/milaqihe/bustub-initial/pull/8) / 最终集成 | [并发与集成](reports/p2/parts/05-concurrency.md) |
 
-## 课程源码包与参考资料
-
-`cmake --build build --target submit-p1` 生成 `project1-submission.zip`，包含上述三组模块的六个 `.h/.cpp` 文件。成功的 Actions 运行也会提供同名提交包 artifact。老师可直接在本仓库查看全部源码与截图。
-
-课程附带的 [P1_src 原始代码与说明](references/README.md)单独存放在 `references/`，供对照学习；实际构建使用 `src/` 中的小组实现。
-
-协作记录保留在 [Git 工作流](docs/GIT_WORKFLOW.md)、[接口约定](docs/INTERFACES.md)和[五人分工指南](docs/team/README.md)。
+共同开发分支为 `project2`，最终成果统一进入 `main`。保留各成员原始提交；组长的修复、测试与报告整理单独记录。

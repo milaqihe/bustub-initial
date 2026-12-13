@@ -204,4 +204,47 @@ TEST(BPlusTreeConcurrentTestC1, ScaleTestC1) {
   remove("test.db");
   remove("test.log");
 }
+TEST(BPlusTreeInsertTest, MultiLevelSplitTest) {
+  auto key_schema = ParseCreateStatement("a bigint");
+  GenericComparator<8> comparator(key_schema.get());
+  DiskManager *disk_manager = new DiskManager("test.db");
+  BufferPoolManager *bpm = new BufferPoolManagerInstance(20, disk_manager);
+  BPlusTree<GenericKey<8>, RID, GenericComparator<8>> tree("foo_pk", bpm, comparator, 3, 3);
+  GenericKey<8> index_key;
+  RID rid;
+  Transaction *transaction = new Transaction(0);
+
+  page_id_t header_page_id;
+  bpm->NewPage(&header_page_id);
+
+  std::vector<int64_t> keys;
+  for (int64_t key = 1; key <= 30; key++) {
+    keys.push_back(key);
+  }
+
+  for (auto key : keys) {
+    rid.Set(static_cast<int32_t>(key >> 32), static_cast<int32_t>(key & 0xFFFFFFFF));
+    index_key.SetFromInteger(key);
+    EXPECT_TRUE(tree.Insert(index_key, rid, transaction));
+  }
+
+  index_key.SetFromInteger(5);
+  EXPECT_FALSE(tree.Insert(index_key, rid, transaction));
+
+  for (auto key : keys) {
+    std::vector<RID> rids;
+    index_key.SetFromInteger(key);
+    EXPECT_TRUE(tree.GetValue(index_key, &rids));
+    ASSERT_EQ(rids.size(), 1);
+    EXPECT_EQ(rids[0].GetSlotNum(), static_cast<int32_t>(key & 0xFFFFFFFF));
+  }
+
+  bpm->UnpinPage(HEADER_PAGE_ID, true);
+  delete transaction;
+  delete disk_manager;
+  delete bpm;
+  remove("test.db");
+  remove("test.log");
+}
+
 }  // namespace bustub

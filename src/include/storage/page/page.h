@@ -51,14 +51,35 @@ class Page {
   /** Acquire the page write latch. */
   inline void WLatch() { rwlatch_.WLock(); }
 
+  /** Try a horizontal write latch without waiting. */
+  inline auto TryWLatch() -> bool { return rwlatch_.TryWLock(); }
+
   /** Release the page write latch. */
   inline void WUnlatch() { rwlatch_.WUnlock(); }
 
   /** Acquire the page read latch. */
-  inline void RLatch() { rwlatch_.RLock(); }
+  inline void RLatch() {
+    rwlatch_.RLock();
+    ++thread_read_latches;
+  }
+
+  /** Try a horizontal read latch without waiting. */
+  inline auto TryRLatch() -> bool {
+    if (!rwlatch_.TryRLock()) {
+      return false;
+    }
+    ++thread_read_latches;
+    return true;
+  }
 
   /** Release the page read latch. */
-  inline void RUnlatch() { rwlatch_.RUnlock(); }
+  inline void RUnlatch() {
+    rwlatch_.RUnlock();
+    --thread_read_latches;
+  }
+
+  /** Nested tree operations must not wait on ancestors while owning an iterator leaf. */
+  static auto HasThreadReadLatch() -> bool { return thread_read_latches != 0; }
 
   /** @return the page LSN. */
   inline auto GetLSN() -> lsn_t { return *reinterpret_cast<lsn_t *>(GetData() + OFFSET_LSN); }
@@ -75,8 +96,16 @@ class Page {
   static constexpr size_t OFFSET_LSN = 4;
 
  private:
+  inline static thread_local int thread_read_latches{0};
+
   /** Zeroes out the data that is held within the page. */
-  inline void ResetMemory() { memset(data_, OFFSET_PAGE_START, BUSTUB_PAGE_SIZE); }
+  inline void ResetMemory() {
+    // BufferPoolManager owns an unpinned frame exclusively at reassignment.
+    // Its new page must not inherit the retired page's native latch lifetime.
+    BUSTUB_ASSERT(pin_count_ == 0, "cannot reset a pinned frame");
+    rwlatch_.Reset();
+    memset(data_, OFFSET_PAGE_START, BUSTUB_PAGE_SIZE);
+  }
 
   /** The actual data that is stored within a page. */
   char data_[BUSTUB_PAGE_SIZE]{};
