@@ -305,10 +305,13 @@ add_custom_target(check-clang-tidy-p2
         ${P2_FILES}
         )
 add_custom_target(submit-p2
-        zip project2-submission.zip
+        ${CMAKE_COMMAND} -E tar cf project2-submission.zip --format=zip
         ${P2_FILES}
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        VERBATIM
         )
+
+include(cmake/Project2.cmake)
 
 set(P3_FILES
         "src/include/execution/executors/aggregation_executor.h"

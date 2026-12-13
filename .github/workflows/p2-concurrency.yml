@@ -1,13 +1,15 @@
-name: P2 concurrent lookup, insertion and scans
+name: P2 concurrent lookup, insertion, deletion and scans
 
 on:
   push:
-    branches: [project2, 'p2/05-concurrency']
+    branches: [main, project2, 'p2/05-concurrency']
   pull_request:
-    branches: [project2]
+    branches: [main, project2]
     paths:
       - 'src/**'
       - 'test/storage/b_plus_tree*'
+      - 'test/p2_quality/**'
+      - 'cmake/Project2.cmake'
       - 'CMakeLists.txt'
       - '.github/workflows/p2-concurrency.yml'
   workflow_dispatch:
