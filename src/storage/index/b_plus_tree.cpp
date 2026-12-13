@@ -214,11 +214,11 @@ auto BPLUSTREE_TYPE::Insert(const KeyType &key, const ValueType &value, Transact
     BUSTUB_ASSERT(items.size() == static_cast<size_t>(parent->GetSize() + 1), "split child missing from parent");
     const size_t middle = items.size() / 2;
     const KeyType promoted = items[middle].first;
-    const page_id_t grandparent = parent->GetParentPageId();
+    const page_id_t grandparent_page_id = parent->GetParentPageId();
     Page *sibling_page = reservation.pages_[next_reserved++];
     auto *sibling = reinterpret_cast<InternalPage *>(sibling_page->GetData());
-    parent->Init(parent_id, grandparent, internal_max_size_);
-    sibling->Init(sibling_page->GetPageId(), grandparent, internal_max_size_);
+    parent->Init(parent_page->GetPageId(), grandparent_page_id, internal_max_size_);
+    sibling->Init(sibling_page->GetPageId(), grandparent_page_id, internal_max_size_);
     parent->PopulateNewRoot(items[0].second, items[1].first, items[1].second);
     for (size_t i = 2; i < middle; i++) {
       parent->InsertNodeAfter(items[i - 1].second, items[i].first, items[i].second);

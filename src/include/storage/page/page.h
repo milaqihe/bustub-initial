@@ -60,7 +60,7 @@ class Page {
   /** Acquire the page read latch. */
   inline void RLatch() {
     rwlatch_.RLock();
-    ++thread_read_latches_;
+    ++thread_read_latches;
   }
 
   /** Try a horizontal read latch without waiting. */
@@ -68,18 +68,18 @@ class Page {
     if (!rwlatch_.TryRLock()) {
       return false;
     }
-    ++thread_read_latches_;
+    ++thread_read_latches;
     return true;
   }
 
   /** Release the page read latch. */
   inline void RUnlatch() {
     rwlatch_.RUnlock();
-    --thread_read_latches_;
+    --thread_read_latches;
   }
 
   /** Nested tree operations must not wait on ancestors while owning an iterator leaf. */
-  static auto HasThreadReadLatch() -> bool { return thread_read_latches_ != 0; }
+  static auto HasThreadReadLatch() -> bool { return thread_read_latches != 0; }
 
   /** @return the page LSN. */
   inline auto GetLSN() -> lsn_t { return *reinterpret_cast<lsn_t *>(GetData() + OFFSET_LSN); }
@@ -96,7 +96,7 @@ class Page {
   static constexpr size_t OFFSET_LSN = 4;
 
  private:
-  inline static thread_local int thread_read_latches_{0};
+  inline static thread_local int thread_read_latches{0};
 
   /** Zeroes out the data that is held within the page. */
   inline void ResetMemory() {
