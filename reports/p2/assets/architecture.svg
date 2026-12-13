@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 400" role="img" aria-label="Project 2 系统架构">
+<rect width="1440" height="400" rx="24" fill="#102440"/><g font-family="PingFang SC,Microsoft YaHei,sans-serif">
+<text x="44" y="62" fill="#fff" font-size="34" font-weight="700">BusTub Project 2</text><text x="44" y="100" fill="#abc5e6" font-size="19">唯一键索引 · 页面级并发 · 有序范围扫描</text>
+<g fill="#203d61" stroke="#43658c"><rect x="44" y="150" width="270" height="92" rx="14"/><rect x="347" y="150" width="310" height="92" rx="14"/><rect x="690" y="150" width="300" height="92" rx="14"/><rect x="1023" y="150" width="370" height="92" rx="14"/></g>
+<g fill="#fff" font-size="23" text-anchor="middle"><text x="179" y="187">查询 / 插入 / 删除</text><text x="502" y="187">B+ 树页与叶链迭代器</text><text x="840" y="187">Buffer Pool Manager</text><text x="1208" y="187">内存帧 / 磁盘页</text></g>
+<g fill="#abc5e6" font-size="16" text-anchor="middle"><text x="179" y="220">GetValue / Insert / Remove</text><text x="502" y="220">Internal / Leaf / Begin / End</text><text x="840" y="220">复用 Project 1 · Fetch / Unpin</text><text x="1208" y="220">Page ID · dirty · pin · latch</text></g>
+<g fill="#72d5bc" font-size="30"><text x="320" y="205">→</text><text x="663" y="205">→</text><text x="996" y="205">→</text></g>
+<rect x="44" y="280" width="1349" height="70" rx="14" fill="#163c48" stroke="#317c7b"/>
+<text x="718" y="323" fill="#8ce1c9" font-size="21" text-anchor="middle">页面级 Latch Crabbing + Transaction 页集合 + 根入口保护 + 延迟废页回收</text></g></svg>

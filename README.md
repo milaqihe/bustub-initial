@@ -1,59 +1,73 @@
-# BusTub Project 2：B+ 树索引
+# BusTub Project 2 · B+ 树索引
 
-本分支用于第二次实验，基于已完成的 Project 1（`fb905e4`），继续使用其 Buffer Pool Manager。第一轮提交保留在 [main](https://github.com/milaqihe/bustub-initial/tree/main)。
+![系统架构](reports/p2/assets/architecture.svg)
 
-## 本轮分工与开发分支
+**本仓库 `main` 为第二次实验最终验收入口。** 在第一轮 Buffer Pool Manager 上，已完成 B+ 树页面、单点查询、插入与多层分裂、删除与再平衡、有序范围扫描、页面级并发控制。第一轮报告保留在 [Project 1](reports/p1/README.md)。
 
-本轮分工已确认，编号对应第二次实验任务。组长为 **何佳绮（任务 5）**，公共页面与构建由任务 1 负责，组长统一审阅合并。
+[![P2 基础与静态检查](https://github.com/milaqihe/bustub-initial/actions/workflows/p2-baseline.yml/badge.svg?branch=main)](https://github.com/milaqihe/bustub-initial/actions/workflows/p2-baseline.yml)
+[![P2 ASan / TSan 并发检查](https://github.com/milaqihe/bustub-initial/actions/workflows/p2-concurrency.yml/badge.svg?branch=main)](https://github.com/milaqihe/bustub-initial/actions/workflows/p2-concurrency.yml)
 
-| 任务 | 负责人 / GitHub | 主要职责 | 开发分支 | 详细任务 |
-| --- | --- | --- | --- | --- |
-| 1 | 吴佳忆 / `wjy676` | 公共页、内部页、叶子页及公共集成 | `p2/01-pages` | [任务 1](docs/p2/tasks/01-pages.md) |
-| 2 | 梁怡莲 / `yawyhdhdn` | 单点查询、插入、分裂与新根 | `p2/02-search-insert` | [任务 2](docs/p2/tasks/02-search-insert.md) |
-| 3 | 肖子瑞 / `xxz00z` | 删除、借元素、合并与根收缩 | `p2/03-delete-web` | [任务 3](docs/p2/tasks/03-delete.md) |
-| 4 | 吴雅卓 / `WUCROW2006` | 迭代器、独立测试与报告汇总 | `p2/04-iterator-quality` | [任务 4](docs/p2/tasks/04-iterator-quality.md) |
-| 5 | 何佳绮 / `milaqihe` | 页面级并发控制与并发验证 | `p2/05-concurrency` | [任务 5](docs/p2/tasks/05-concurrency.md) |
+| 老师可以从这里开始 | 内容 |
+| --- | --- |
+| **[完整实验报告](reports/p2/report.md)** | 设计、真实树图、实现要点、测试、问题修复与五人分工 |
+| **[验收记录与全部截图](reports/p2/acceptance.md)** | 实际命令、环境、用例数量、ASan / TSan、Clang 14 检查及 CI 链接 |
+| **[交互可视化 HTML](reports/p2/index.html)** | 下载仓库后打开：23 步真实树状态，可前后切换、拖动与播放 |
+| [构建与现场演示](docs/p2/BUILD.md) | 配置、统一验收、交互打印器、演示数据和提交包 |
 
-**公共集成分支为 `project2`，五个任务的 PR 均以它为目标分支。** 每个任务分支已经包含本轮指南及负责人信息，按自己的任务页面开始即可。
+## 已交付的成果
 
-- [任务总览、成员与开发顺序](docs/p2/README.md)
-- [文件归属与接口交接](docs/p2/INTERFACES.md)
-- [P2 构建、实际测试目标与打包](docs/p2/BUILD.md)
-- [同步、推送和 PR 操作](docs/p2/GIT_WORKFLOW.md)
-- [P2 报告与验收入口](reports/p2/README.md)
+| 验证层次 | 实际结果 | 如何复现 |
+| --- | ---: | --- |
+| P2 功能、结构与资源 | **55 项通过 / 9 个目标** | `check-p2` |
+| ASan 重复并发与删除 | **600 次通过** | address 构建中 `check-p2-stress` |
+| TSan 重复并发与删除 | **600 次通过** | thread 构建中 `check-p2-stress` |
+| P1 继承回归 | **48 项通过** | `check-p1` |
+| 真实结构演示 | **23 步，逐步与独立集合核对** | `demo-p2` |
+| 代码与交付 | Clang 14 格式、完整 P2 clang-tidy、19 文件源码包 | CI / `check-p2-format` / `submit-p2` |
 
-## 当前集成进度（2026-12-08）
+55 是不同 P2 用例的数量；600 是每种 sanitizer 中四组测试各重复 20 轮的执行次数，两个口径分别记录。并发扫描采用明确的冲突重试语义，详见报告与接口说明。
 
-共同开发分支为 `project2`。当前已合入：
+## 真实 B+ 树：插入、合并、根收缩
 
-| 成员 | 已交付内容 | 状态 |
-| --- | --- | --- |
-| 1 吴佳忆 | B+ 树页面原语 | #7 已合并，模块报告仍待补充 |
-| 2 梁怡莲 | 查询、插入、多层分裂 | #9 已合并，集成时修复小缓冲池父指针问题 |
-| 3 肖子瑞 | 删除、借元素、合并、根收缩 | #10 已合并，并完成并发集成与删除回归 |
-| 4 吴雅卓 | 迭代器、扫描入口与边界测试 | #6 已审阅并合并 |
-| 5 何佳绮 | 审阅集成；并发查询、插入、删除与扫描 | #8 已合并；#10 补齐并发删除、混合与扫描回归 |
+下面的页面号、分隔键和叶子链来自本仓库 C++ 演示程序，而非手绘的假想结构。叶子页容量 3、内部页容量 4，使少量操作即可看见多层变化。
 
-**所有成员同步最新 project2；成员四可以开始完整独立验收并汇总报告与截图。**
+![实际多层分裂结果](reports/p2/assets/tree-full.svg)
+
+![删除后的根收缩](reports/p2/assets/tree-root-shrink.svg)
+
+[首次分裂](reports/p2/assets/tree-first-split.svg) · [删除与合并](reports/p2/assets/tree-merge.svg) · [单叶根](reports/p2/assets/tree-single-root.svg) · [删空](reports/p2/assets/tree-empty.svg) · [重新插入](reports/p2/assets/tree-reinsert.svg)
+
+## 一条命令做完整功能验收
+
+建议环境：Ubuntu 22.04、Clang 14、CMake 3.31.10；也支持 macOS AppleClang。配置地址检查后运行：
 
 ```bash
-# 在自己的任务分支保存或提交现有工作后执行
-git fetch origin
-git merge origin/project2
+cmake -S . -B build/p2-asan -DCMAKE_BUILD_TYPE=Debug -DBUSTUB_SANITIZER=address
+cmake --build build/p2-asan --target check-p2 -j 4
+cmake --build build/p2-asan --target check-p1 -j 4
+cmake --build build/p2-asan --target check-p2-stress -j 4
+cmake --build build/p2-asan --target demo-p2 -j 4
+cmake --build build/p2-asan --target submit-p2
 ```
 
-## 当前接口
+`check-p2` 显式启用课程原有的两个禁用删除用例；`demo-p2` 生成 `build/p2-asan/p2-demo.json`；`submit-p2` 在仓库根生成 `project2-submission.zip`。TSan 使用另一目录并设置 `-DBUSTUB_SANITIZER=thread`。完整命令见[构建指南](docs/p2/BUILD.md)。
 
-- `GetValue` 为读锁点查；`Insert` 为页面级写锁 crabbing，重复键不会覆盖旧值。
-- `FindLeafPage(key, leftmost)` / `FindLeafPageRead` 返回 **已 pin、已持读锁** 的叶子页；调用方先 RUnlatch，再 Unpin。
-- `Remove` 已使用 DELETE context 自顶向下准备孩子，接入兄弟借位／合并、根收缩与回收；具体见[删除任务交接](docs/p2/tasks/03-delete.md)与[并发约定](docs/p2/contracts/05-concurrency.md)。
-- 迭代器持有当前叶子的读锁与 pin；跨页 no-wait 冲突抛出 `ScanConflictException`，由扫描调用方明确重启。
-- 并发分裂需要保留祖先与预分配页面，帧不足明确报错；资源回归验证已接受记录保持完整，未发布页面会回收。
+## 运行截图
 
-## 验证与剩余工作
+![P2 完整功能验收](reports/p2/assets/02-p2-functional.png)
 
-已执行 ASan / TSan 的页面锁、实际并发插入、点查、扫描及资源回归；课程原并发全部 5 项、独立并发 6 项、锁基础 12 项及新增删除集成 7 项分别重复 20 轮，每种 sanitizer 共 600 次。另有迭代器完整 10 项、普通插入 4 项、分裂布局与容量／顺序回归 3 项以及 P1 48 项回归。
+[迭代器 10 项](reports/p2/assets/01-build-test.png) · [ASan 600 次](reports/p2/assets/03-asan-stress.png) · [TSan 600 次](reports/p2/assets/04-tsan-stress.png) · [P1 48 项](reports/p2/assets/05-p1-regression.png) · [竞争基准与演示](reports/p2/assets/06-contention-demo.png)
 
-PR #10 已补齐删除与并发集成：原删除 2 项、新增删除集成 7 项、原并发全部 5 项、完整迭代器 10 项通过；新删除集成与原并发各在本机 ASan/TSan 重复 20 轮。公共 CI 同步启用全部用例，Linux 结果见 [验收记录](reports/p2/acceptance.md)。成员四接下来完成独立完整验收、报告与截图汇总；成员一补充 `reports/p2/parts/01-pages.md`。
+截图为真实终端截屏；组长的汇总视图从实际 GTest / CTest 日志提取数量，版本与统计口径见验收记录。
 
-本轮最终完整验收后再创建 `project2 → main` 的提交 PR；`main` 当前继续保留第一轮 P1 最终版本。
+## 五人分工与提交记录
+
+| 成员 | 负责内容 | 主要提交 | 模块说明 |
+| --- | --- | --- | --- |
+| 1 · 吴佳忆 / `wjy676` | 公共页、内部页、叶子页与页内原语 | [#7](https://github.com/milaqihe/bustub-initial/pull/7) | [页面](reports/p2/parts/01-pages.md) |
+| 2 · 梁怡莲 / `yawyhdhdn` | 单点查询、插入、多层分裂与新根 | [#9](https://github.com/milaqihe/bustub-initial/pull/9) | [查询与插入](reports/p2/parts/02-search-insert.md) |
+| 3 · 肖子瑞 / `xxz00z` | 删除、兄弟借位、合并与根收缩 | [#10](https://github.com/milaqihe/bustub-initial/pull/10) | [删除](reports/p2/parts/03-delete.md) |
+| 4 · 吴雅卓 / `WUCROW2006` | 迭代器、独立边界测试、验收记录与截图 | [#6](https://github.com/milaqihe/bustub-initial/pull/6) / [#11](https://github.com/milaqihe/bustub-initial/pull/11) | [迭代器与质量](reports/p2/parts/04-iterator-quality.md) |
+| 5 · 何佳绮 / `milaqihe`（组长） | 页面级并发、审阅集成、完整回归与最终可视化交付 | [#8](https://github.com/milaqihe/bustub-initial/pull/8) / 最终集成 | [并发与集成](reports/p2/parts/05-concurrency.md) |
+
+共同开发分支为 `project2`，最终成果统一进入 `main`。保留各成员原始提交；组长的修复、测试与报告整理单独记录。

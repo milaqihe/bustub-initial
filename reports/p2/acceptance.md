@@ -1,71 +1,141 @@
-# P2 验收计划与执行记录
+# Project 2 最终验收记录
 
-状态：2026-12-08 组长集成回归已执行，记录见下方；成员四的独立完整验收、最终报告和截图汇总待完成。PR #10 删除实现与并发集成已合入，相关测试已启用。历史计划中的“未执行”在本轮阶段表中按实际结果更新。
+执行日期：**2026-12-13**。组长何佳绮完成全组最终集成、补测、报告与截图整理；吴雅卓的独立 WSL 迭代器验收见 PR #11。最终提交入口为仓库 `main`，完整报告见 [report.md](report.md)。
 
-## 被测版本与环境
+## 版本、环境与证据
 
-- 被测提交、分支、执行日期、执行人：待执行后填写。
-- 系统、架构、编译器、CMake、构建类型、Sanitizer：待执行后填写。
-- 完整配置、构建和运行命令：待执行后填写。
-- 线程数、操作次数、容量、随机种子和超时：按实际负载填写。
-
-## 计划覆盖
-
-| 项目 | 对应负责人 | 当前结果 |
+| 记录 | 实际版本 / 环境 | 范围 |
 | --- | --- | --- |
-| 页面初始化、size、容量和页内原语 | 1 | 页面 6 项通过；本人模块报告仍待补充 |
-| 空树、查询、重复插入、连续分裂、根更新 | 2 | 插入 4 项、分裂与容量／顺序回归 3 项通过 |
-| 正常删除、借元素、合并、根收缩 | 3 | 原删除 2 项、新增删除集成 7 项通过 |
-| Begin/End、指定起点、空树与跨页扫描 | 4 | 完整 10 项通过，包含删除后叶链扫描 |
-| 并发插入与叶链协作 | 5，4 独立验证 | 课程并发插入 2 项、独立并发／资源 6 项、锁基础 12 项；ASan/TSan 各 20 轮通过 |
-| 并发删除、混合、contention | 5，4 独立验证 | 原并发全部 5 项 ASan/TSan 各 20 轮通过；contention 基准完成 |
-| ASan、TSan 与重复 | 5 集成回归，4 独立汇总 | 课程并发 5、独立并发 6、锁基础 12、删除集成 7 项各 20 轮，共 600 次／种；保留死锁检查 |
-| P1 回归、格式、tidy、提交包 | 1 / 组长 | P1 48 项及本轮格式通过；最终全量 tidy 与 19 文件提交包待最终验收 |
+| 吴雅卓独立验收 | `f7ca6fd`，WSL Ubuntu 22.04，Clang 14，CMake 3.31，Debug | 10 项迭代器；12-09 记录 42 ms，12-11 原截图另一轮 37 ms |
+| 本机完整功能 | `6710521`，macOS 26.4 arm64，AppleClang 21.0.0，CMake 3.31.10，Debug ASan | P2 55 项、P1 48 项、格式、重新构建演示和提交包 |
+| 本机重复并发 | `71e21b1`，同一 Mac，独立 address / thread 构建目录 | ASan 600 次、TSan 600 次；其后 `6710521` 仅修正私有变量命名与页号表达 |
+| Linux 最终源码 | `6710521`，Ubuntu 22.04，Clang 14，CMake 3.31.10，Debug | 基础与完整功能、ASan/TSan 重复、Clang 格式、完整 P2 clang-tidy、P1、演示与源码包 |
 
-## 2026-12-08 阶段回归证据（何佳绮）
+**最终 Linux 实际通过记录：**
 
-并发源代码被测提交 b4838e4；此后集成提交只统一文档与 CI 入口。Linux Clang 14 的实际结果：
+- [基础、统一验收、Clang 14 格式／tidy、演示与提交包](https://github.com/milaqihe/bustub-initial/actions/runs/49077116760)。
+- [ASan 与 TSan 完整并发／删除重复回归](https://github.com/milaqihe/bustub-initial/actions/runs/49077156334)。
+- [P1 专项 CI](https://github.com/milaqihe/bustub-initial/actions/runs/49077156347)。
 
-- [并发查询／插入／扫描 ASan 与 TSan](https://github.com/milaqihe/bustub-initial/actions/runs/47972141623)：两项均通过，执行课程并发插入、独立实际并发与资源、锁基础各 20 轮，另执行迭代器 9 项；ASan 追加 P1 回归。
-- [插入／页面／分裂／迭代器基础回归](https://github.com/milaqihe/bustub-initial/actions/runs/47972141695)：通过。
-- 本机 Debug ASan／TSan 结果、参数与资源模型见 [成员五说明](parts/05-concurrency.md)。
+最终报告、图像与演示页在上述被测源码之上整理；合并后的 `main` 继续触发相同公开 CI。工作流运行页面可下载源码包和演示数据，仓库始终保留报告及图片。
 
-以上为 #8 阶段的历史证据。#10 已启用完整删除与扫描，见下方本轮记录。成员四继续补独立验收、最终提交版本、截图与汇总。
+## 1. 功能与资源：55 个不同 P2 用例
 
-本仓库的删除用例默认带 DISABLED_，验收命令要包含 `--gtest_also_run_disabled_tests`，记录实际执行数量。
+| 目标 | 数量 | 实际结果 |
+| --- | ---: | --- |
+| b_plus_tree_page_test | 6 | 通过 |
+| b_plus_tree_insert_test | 4 | 通过 |
+| b_plus_tree_split_regression_test | 3 | 通过 |
+| b_plus_tree_delete_test（显式启用禁用项） | 2 | 通过 |
+| b_plus_tree_delete_integration_test | 7 | 通过 |
+| p2_quality_iterator_test | 10 | 通过 |
+| b_plus_tree_latch_test | 12 | 通过 |
+| b_plus_tree_concurrent_test | 5 | 通过 |
+| b_plus_tree_concurrent_integration_test | 6 | 通过 |
+| **总计** | **55** | **全部通过** |
 
-## 单次实际记录
+独立结构断言覆盖父指针、分隔键路由范围、页面容量、叶深一致、叶链顺序、根号与 Header 唯一记录、pin 释放。随机混合结果与 std::set 对照，点查核对 RID；没有用实现内部返回值代替独立预期。
 
-```text
-日期与执行者：
-被测提交和工作区修改：
-目标、用例与完整命令：
-环境与 Sanitizer：
-参数、线程数、容量、种子、操作次数、超时：
-预期与独立判断依据：
-实际结果、数量、耗时及错误摘要：
-缺陷、修复 PR 和回归结果：
-截图位置：
-```
+![P2 最终功能验收](assets/02-p2-functional.png)
 
-## 缺陷与复测
+## 2. 并发重复：ASan / TSan 分开运行
 
-实际发现问题后记录最小复现并交对应负责人；修复合并后运行相同回归。最终结论对应最终 project2 版本，不使用旧版本结果代替。
+| 目标 | 每轮用例 | 轮数 | 每种 sanitizer 的执行次数 |
+| --- | ---: | ---: | ---: |
+| b_plus_tree_latch_test | 12 | 20 | 240 |
+| b_plus_tree_concurrent_test | 5 | 20 | 100 |
+| b_plus_tree_concurrent_integration_test | 6 | 20 | 120 |
+| b_plus_tree_delete_integration_test | 7 | 20 | 140 |
+| **合计** | **30** | **各 20** | **600** |
 
-## 2026-12-08 删除集成回归（何佳绮，PR #10）
+ASan 与 TSan 分别 600 次通过。Linux ASan 使用 `detect_leaks=1:halt_on_error=1`；TSan 使用 `halt_on_error=1:second_deadlock_stack=1`，保留死锁检查，无 suppression。macOS 的 ASan 不设置不支持的 detect_leaks。
 
-本机 macOS arm64、AppleClang 21、CMake 3.31、Debug，分别使用 address 与 thread sanitizer。实际目标及结果：原删除（显式启用 DISABLED_）2/2、完整迭代器 10/10；原并发 5 项与新增删除集成 7 项各在 ASan/TSan 重复 20 轮。ASan 追加锁基础 12 项、并发插入集成 6 项和 P1 48 项，均通过。contention 原计时基准运行完成，不用它代替正确性核对。
+并发场景包括不同线程插入／点查、同键竞争、叶子分裂时扫描、并发删插、重复删除与删除期间扫描。每线程独立 Transaction。扫描冲突明确重启，最终结果核对有序、无重复与稳定键完整；扫描不提供事务快照。
 
-新测试 `b_plus_tree_delete_integration_test` 覆盖多种小容量／删除顺序、多层最小占用边界、删空重插、随机 set 对照、并发删插、重复删除和删除期间扫描。检查独立剩余集合、父指针、统一叶深、分隔范围、叶链、header 唯一记录和 pin 释放。Linux Clang 14 CI 保留完整死锁检测：[基础回归](https://github.com/milaqihe/bustub-initial/actions/runs/48008339075)、[ASan/TSan 完整重复回归](https://github.com/milaqihe/bustub-initial/actions/runs/48008339082)。
+![ASan 600 次](assets/03-asan-stress.png)
+![TSan 600 次](assets/04-tsan-stress.png)
+
+## 3. 边界与压力参数
+
+| 场景 | 参数 |
+| --- | --- |
+| 分裂容量／顺序矩阵 | 测试源码中的 90 组组合，检查父指针、容量、叶链与根 |
+| 删除容量矩阵 | (2,3)、(3,3)、(3,4)、(4,3)、(4,4)、(5,5)，每组 4 种删除顺序，32 键；shuffle 种子 71 / 23 |
+| 内部最小容量 | internal=2，leaf=2/3，12 键删除边界 |
+| 随机混合 | 固定种子、1000 次操作，与独立 set 持续对照 |
+| 并发删插与点查 | 预置 1..600；3 个删除线程、2 个插入线程和 1 个稳定键读取线程 |
+| 并发重复删除 | 4 线程重复删除 1..300，保留集独立核对 |
+| 竞争计时 | 原 benchmark，32 线程，4 次交替有外部互斥／原生并发；约 1 GiB 内存磁盘，单独运行 |
+| 超时 | CI job 20 分钟，CTest 单项 120 秒；重复目标遇断言失败立即停止 |
+
+本次 Mac 竞争基准完成，具体 Normal/Serialized 毫秒和 Ratio 保留在原始截图中。该基准用于展示竞争负载运行，不把单次比值作为性能优势。默认禁用的 benchmark2 为扩展计时项，未列入 55 项功能用例。
+
+![竞争基准及演示](assets/06-contention-demo.png)
+
+## 4. P1 回归与四号独立截图
+
+P1 原测试与独立质量／集成回归 **48/48** 通过，覆盖 Hash、LRU-K、BufferPoolManager、脏页写回、替换、pin、并发和资源。四号提供的原始迭代器截图显示完整 **10/10**。
+
+![P1 48 项](assets/05-p1-regression.png)
+![吴雅卓原始 WSL 截图](assets/01-build-test.png)
+
+## 5. 构建、格式、静态检查与源码包
+
+Clang 14 Linux 最终 CI 的 `check-p2-format`、`check-clang-tidy-p2` 均通过，后者使用仓库原 clang-tidy 配置与 warnings-as-errors，未为本轮关闭检查。`submit-p2` 生成 **19 个源码文件**的课程包：P2 原十文件、锁 context、Page/读写锁扩展三个头文件及 P1 六文件。
+
+CMake 原生 ZIP 生成可跨平台使用。生成包不放入 Git 版本历史；老师可从 CI Artifact 下载，或克隆仓库后执行 `submit-p2`。
+
+![Linux 最终静态检查和提交包](assets/07-linux-ci.png)
+
+## 6. 可复现命令
+
+Linux 推荐依赖为 clang-14、clang-format-14、clang-tidy-14、CMake 3.31.10 和 zlib 开发包。在仓库根执行，每个目标单独调用以兼容本机 Make 工具链：
 
 ```bash
-cmake --build build/p2-asan --target b_plus_tree_delete_test b_plus_tree_delete_integration_test b_plus_tree_concurrent_test p2_quality_iterator_test -j 4
-./build/p2-asan/test/b_plus_tree_delete_test --gtest_also_run_disabled_tests
-./build/p2-asan/test/b_plus_tree_delete_integration_test --gtest_repeat=20 --gtest_break_on_failure
-./build/p2-asan/test/b_plus_tree_concurrent_test --gtest_repeat=20 --gtest_break_on_failure
-./build/p2-asan/test/p2_quality_iterator_test
-# thread sanitizer 使用独立构建目录，运行相同目标。
+cmake -S . -B build/p2-asan -DCMAKE_BUILD_TYPE=Debug \
+  -DBUSTUB_SANITIZER=address \
+  -DCMAKE_C_COMPILER=clang-14 -DCMAKE_CXX_COMPILER=clang++-14 \
+  -DCLANG_FORMAT_BIN=clang-format-14 -DCLANG_TIDY_BIN=clang-tidy-14
+cmake --build build/p2-asan --target check-p2 -j 4
+cmake --build build/p2-asan --target check-p2-stress -j 4
+cmake --build build/p2-asan --target check-p1 -j 4
+cmake --build build/p2-asan --target check-p2-format
+cmake --build build/p2-asan --target check-clang-tidy-p2
+cmake --build build/p2-asan --target demo-p2 -j 4
+cmake --build build/p2-asan --target submit-p2
+
+cmake -S . -B build/p2-tsan -DCMAKE_BUILD_TYPE=Debug \
+  -DBUSTUB_SANITIZER=thread \
+  -DCMAKE_C_COMPILER=clang-14 -DCMAKE_CXX_COMPILER=clang++-14
+cmake --build build/p2-tsan --target check-p2 -j 4
+TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1 \
+  cmake --build build/p2-tsan --target check-p2-stress -j 4
 ```
 
+macOS 省略 Linux 编译器路径，使用 AppleClang；ASan 与 TSan 始终使用不同目录。单独原删除目标带 `--gtest_also_run_disabled_tests`；统一 check-p2 已显式启用。
 
-最终被测源提交：`4e6d856`（PR #10）。上述 Linux Clang 14 基础回归及完整 ASan/TSan 工作流均已通过：每种 sanitizer 的原并发 5 项、独立并发 6 项、锁基础 12 项和删除集成 7 项各重复 20 轮，共 600 次；另有页面、完整迭代器、原删除及 ASan P1 回归。合并提交仅同步团队状态和验收链接，不再改动被测源码。
+## 7. 真实树图与演示数据
+
+`p2_demo` 在真实 B+ 树上执行 23 步，逐步记录页号、父号、分隔键、孩子引用、next、树高、全扫描、Begin(35)、GetValue(30) 与剩余 pin；扫描和点查由 std::set 独立判断。演示容量为 leaf=3、internal=4、buffer=64。
+
+```bash
+cmake --build build/p2-asan --target p2_demo -j 4
+./build/p2-asan/bin/p2_demo reports/p2/assets/demo-trace.json
+python3 scripts/p2_visualize.py
+```
+
+结果是 [原始 JSON](assets/demo-trace.json)、7 张结构 SVG、一张架构图和 [交互 HTML](index.html)。后者下载仓库后打开即可，支持步进、拖动、播放与原始 JSON 查看；它播放实际导出的运行轨迹。
+
+## 8. 截图来源
+
+| 文件 | 来源 |
+| --- | --- |
+| 01-build-test.png | 吴雅卓 WSL 原始构建与 10 项测试截图，PR #11 |
+| 02-p2-functional.png | Mac 真实终端；6710521 的 55 项功能测试摘要 |
+| 03-asan-stress.png | Mac 真实终端；71e21b1 的 ASan 600 次日志统计 |
+| 04-tsan-stress.png | Mac 真实终端；71e21b1 的 TSan 600 次日志统计 |
+| 05-p1-regression.png | Mac 真实终端；71e21b1 的 48 项 CTest 回归 |
+| 06-contention-demo.png | Mac 真实终端；71e21b1 的原竞争计时与 C++ 演示输出 |
+| 07-linux-ci.png | GitHub CLI 实时查询最终 Clang 14 CI 的步骤结果 |
+
+组长截图中的紧凑视图由 `scripts/p2_results.py` 读取实际日志提取，不是伪造 GTest 输出。原始本机日志在 build/final-delivery；公开日志从上述 CI 直接查看，命令与目标均已提交，可在老师的环境重跑。

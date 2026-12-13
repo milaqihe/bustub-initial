@@ -72,5 +72,6 @@ jobs:
           path: |
             project2-submission.zip
             build/p2-demo.json
+            reports/p2/
       - name: P1 regression
         run: cmake --build build --target check-p1 -j 4

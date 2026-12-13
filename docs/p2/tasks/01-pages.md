@@ -29,7 +29,7 @@
 
 ## 测试与验证
 
-现有仓库没有单独的页面测试文件，需要先新增例如 `test/storage/b_plus_tree_page_test.cpp`，再构建对应目标。当前 P2 功能尚未实现，不需要靠修改其他人的树算法让基础页面 PR 变绿。
+页面测试文件 `test/storage/b_plus_tree_page_test.cpp` 已提交并集成，共 6 项；当前完整实现已可通过 check-p2 统一验收。
 
 ```bash
 cmake --build build/p2-asan --target b_plus_tree_page_test -j 4

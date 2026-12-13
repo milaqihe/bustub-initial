@@ -54,6 +54,7 @@ void Snapshot(std::ostream &out, Tree *tree, BufferPoolManagerInstance *bpm, con
   std::vector<RID> found;
   const bool has_30 = tree->GetValue(MakeKey(30), &found);
   BUSTUB_ENSURE(has_30 == (expected.count(30) != 0), "demo point lookup differs from set");
+  BUSTUB_ENSURE(!has_30 || (found.size() == 1 && found[0] == RID(30)), "demo duplicate changed the stored RID");
   const page_id_t root = tree->GetRootPageId();
   out << (first ? "" : ",\n") << "{\"action\":\"" << action << "\",\"operand\":" << operand << ",\"root\":" << root
       << ",\"scan\":";
